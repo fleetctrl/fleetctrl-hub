@@ -1,9 +1,15 @@
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import yauzl from "yauzl";
+import { z } from "zod";
 import { convexDocSchemas, documentsPath, type ConvexDoc, type ConvexTable } from "./convex-docs";
 
-export type InvalidDocument = { table: ConvexTable; line: number; error: string };
+export type InvalidDocument = { table: ConvexTable; line: number; id?: string; error: string };
+
+const documentIdSchema = z.object({ _id: z.string() });
+
+/** Postgres stores no NUL characters in text or jsonb; Convex did, e.g. in error messages reported by Windows. */
+const withoutNul = (_key: string, value: unknown) => (typeof value === "string" ? value.replaceAll("\0", "") : value);
 
 /**
  * Random-access reader for a Convex export zip (yauzl), so multi-GB exports with file storage are
@@ -48,18 +54,36 @@ export class ConvexExport {
             line++;
             if (!text.trim()) continue;
             try {
-                const parsed = schema.safeParse(JSON.parse(text));
+                const document: unknown = JSON.parse(text, withoutNul);
+                const parsed = schema.safeParse(document);
                 if (parsed.success) {
                     // SAFETY: parsed with this table's own schema.
                     docs.push(parsed.data as ConvexDoc<Table>);
                 } else {
-                    invalid.push({ table, line, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
+                    const id = documentIdSchema.safeParse(document).data?._id;
+                    invalid.push({ table, line, id, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
                 }
             } catch (error) {
                 invalid.push({ table, line, error: error instanceof Error ? error.message : String(error) });
             }
         }
         return { docs, invalid };
+    }
+
+    /** Paths of every table in the export (`<table>/documents.jsonl`, components included). */
+    tablePaths(): string[] {
+        return [...this.entries.keys()].filter((name) => name.endsWith("/documents.jsonl"));
+    }
+
+    /** Documents of a table the importer only compares against, parsed with the caller's schema. */
+    async readDocuments<Schema extends z.ZodType>(path: string, schema: Schema): Promise<z.infer<Schema>[]> {
+        const entry = this.entries.get(path);
+        if (!entry) return [];
+        const docs: z.infer<Schema>[] = [];
+        for await (const text of createInterface({ input: await this.stream(entry), crlfDelay: Infinity })) {
+            if (text.trim()) docs.push(schema.parse(JSON.parse(text)));
+        }
+        return docs;
     }
 
     /** Number of documents in a table, without parsing them (for tables that are skipped). */

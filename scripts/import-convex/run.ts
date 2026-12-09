@@ -2,15 +2,18 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { count, sql, sum } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
+import { sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import { refreshAllDynamicGroups } from "@/features/groups/server";
+import { evaluateRule } from "@/features/groups/server/rules";
 import type { Database } from "@/server/db/client";
 import { queryRows } from "@/server/db/raw";
 import * as schema from "@/server/db/schema";
 import type { ObjectStorage } from "@/server/storage/s3";
-import { CONVEX_TABLES, type ConvexTable } from "./convex-docs";
-import { planImport, type DroppedDocument, type ImportPlan, type ImportRows, type Resolution, type Snapshot } from "./plan";
+import { CONVEX_TABLES, documentsPath, type ConvexTable } from "./convex-docs";
+import { planImport, type DroppedDocument, type ImportPlan, type ImportRows, type Resolution, type Snapshot, type UnknownTable } from "./plan";
 import { ConvexExport, type InvalidDocument } from "./zip";
 
 const BATCH_SIZE = 1000;
@@ -40,15 +43,25 @@ const TABLES: { key: keyof ImportRows; table: PgTable; source: ConvexTable[] }[]
     { key: "clientUpdates", table: schema.clientUpdates, source: ["client_updates"] },
 ];
 
-/** Tables that are deliberately not imported (plan §10). */
+const DYNAMIC_MEMBERS_PATH = "dynamic_group_members/documents.jsonl";
+
+/** Tables that are deliberately not imported (plan §10): admins sign in again, memberships are recomputed. */
 const SKIPPED_TABLES = {
     session: "_components/betterAuth/session/documents.jsonl",
     verification: "_components/betterAuth/verification/documents.jsonl",
     jwks: "_components/betterAuth/jwks/documents.jsonl",
-    dynamic_group_members: "dynamic_group_members/documents.jsonl",
+    dynamic_group_members: DYNAMIC_MEMBERS_PATH,
 };
 
-export type ImportMode = "dry-run" | "files-only" | "import";
+/** Convex bookkeeping: table lists, finished migrations and counters that v3 computes with SQL. */
+const INTERNAL_TABLES = [
+    /^(?:_components\/[^/]+\/)?_tables\//,
+    /^_components\/(?:migrations|computerAggregate|installStatusAggregate)\//,
+];
+
+type MembershipChange = { group: string; computer: string };
+
+export type ImportMode = "check" | "dry-run" | "files-only" | "import";
 
 export type ImportReport = {
     zip: string;
@@ -62,6 +75,8 @@ export type ImportReport = {
     dropped: DroppedDocument[];
     resolutions: Resolution[];
     blocking: Resolution[];
+    /** Dynamic group memberships that differ from the ones v2 last computed. */
+    membershipChanges: { gained: MembershipChange[]; lost: MembershipChange[] };
     membershipRefresh?: { groups: number; added: number; removed: number };
     verified?: boolean;
 };
@@ -88,6 +103,44 @@ async function preflight(db: Database, migrationsFolder: string) {
     return { migrationsApplied, targetEmpty: migrationsApplied && nonEmptyTables.length === 0, nonEmptyTables };
 }
 
+/** Non-empty tables of the export that are neither imported nor deliberately left out. */
+async function findUnknownTables(exported: ConvexExport): Promise<UnknownTable[]> {
+    const known = new Set([...CONVEX_TABLES.map(documentsPath), ...Object.values(SKIPPED_TABLES)]);
+    const unknown: UnknownTable[] = [];
+    for (const tablePath of exported.tablePaths()) {
+        if (known.has(tablePath) || INTERNAL_TABLES.some((pattern) => pattern.test(tablePath))) continue;
+        const documents = await exported.countDocuments(tablePath);
+        if (documents > 0) unknown.push({ table: path.posix.dirname(tablePath), documents });
+    }
+    return unknown;
+}
+
+/** Memberships are recomputed, not imported. A difference means a computer gains or loses assigned apps. */
+async function compareMemberships(exported: ConvexExport, rows: ImportRows, now: number) {
+    const members = await exported.readDocuments(DYNAMIC_MEMBERS_PATH, z.object({ group_id: z.string(), computer_id: z.string() }));
+    const before = new Set(members.map((member) => `${member.group_id}/${member.computer_id}`));
+    const gained: MembershipChange[] = [];
+    const lost: MembershipChange[] = [];
+    for (const group of rows.dynamicComputerGroups) {
+        for (const computer of rows.computers) {
+            const isMember = evaluateRule(group.ruleExpression, {
+                id: computer.id ?? "",
+                name: computer.name,
+                os: computer.os ?? null,
+                osVersion: computer.osVersion ?? null,
+                ip: computer.ip ?? null,
+                loginUser: computer.loginUser ?? null,
+                intuneId: computer.intuneId ?? null,
+                clientVersion: computer.clientVersion ?? null,
+                createdAt: computer.createdAt?.getTime() ?? now,
+            }, now);
+            if (isMember === before.has(`${group.id}/${computer.id}`)) continue;
+            (isMember ? gained : lost).push({ group: group.displayName, computer: computer.name });
+        }
+    }
+    return { gained, lost };
+}
+
 async function copyFiles(exported: ConvexExport, storage: ObjectStorage, plan: ImportPlan, report: ImportReport) {
     await storage.ensureBucket();
     for (const file of plan.rows.files) {
@@ -97,22 +150,31 @@ async function copyFiles(exported: ConvexExport, storage: ObjectStorage, plan: I
             report.files.alreadyPresent++;
             continue;
         }
+        const source = await exported.openFile(file.id ?? "");
+        const body = new PassThrough();
+        source.on("error", (error) => body.destroy(error));
+        source.pipe(body);
+        await storage.put(file.objectKey, body, file.contentType ?? undefined);
+        report.files.copied++;
+    }
+}
+
+/** Reads every file back from the bucket. A wrong object is deleted, so that a retry copies it again. */
+async function verifyFiles(storage: ObjectStorage, plan: ImportPlan) {
+    for (const file of plan.rows.files) {
+        const object = await storage.get(file.objectKey);
+        if (!object) throw new Error(`File ${file.id} (${file.originalName}) is missing from the bucket after the copy`);
         const hash = createHash("sha256");
         let size = 0;
-        const counter = new PassThrough();
-        counter.on("data", (chunk: Buffer) => {
+        for await (const chunk of object.body) {
             hash.update(chunk);
             size += chunk.length;
-        });
-        const source = await exported.openFile(file.id ?? "");
-        source.on("error", (error) => counter.destroy(error));
-        source.pipe(counter);
-        await storage.put(file.objectKey, counter, file.contentType ?? undefined);
+        }
         const sha256 = hash.digest("hex");
         if (size !== file.size || sha256 !== file.sha256) {
-            throw new Error(`File ${file.id} does not match its _storage metadata (size ${size}/${file.size}, sha256 ${sha256}/${file.sha256})`);
+            await storage.delete(file.objectKey);
+            throw new Error(`File ${file.id} (${file.originalName}) does not match its _storage metadata (size ${size}/${file.size}, sha256 ${sha256}/${file.sha256})`);
         }
-        report.files.copied++;
     }
 }
 
@@ -120,26 +182,37 @@ async function insertRows(tx: Database, plan: ImportPlan) {
     for (const { key, table } of TABLES) {
         const rows = plan.rows[key];
         for (let index = 0; index < rows.length; index += BATCH_SIZE) {
-            await tx.insert(table).values(rows.slice(index, index + BATCH_SIZE));
+            try {
+                await tx.insert(table).values(rows.slice(index, index + BATCH_SIZE));
+            } catch (error) {
+                // The query error itself lists every parameter, password hashes included.
+                const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+                const detail = cause instanceof Error && "detail" in cause ? ` (${cause.detail})` : "";
+                throw new Error(`Inserting ${key} failed: ${cause instanceof Error ? cause.message : cause}${detail}`);
+            }
         }
     }
 }
 
-async function verifyCounts(db: Database, plan: ImportPlan, report: ImportReport) {
-    let verified = true;
+const rowKey = (row: object) =>
+    "id" in row ? String(row.id) : "groupId" in row && "computerId" in row ? `${row.groupId}/${row.computerId}` : "";
+
+/** Reads every table back and compares each field with the plan; throws, which rolls the import back. */
+async function verifyRows(tx: Database, plan: ImportPlan) {
     for (const { key, table } of TABLES) {
-        const [row] = await db.select({ value: count() }).from(table);
-        if (row.value !== plan.rows[key].length) {
-            verified = false;
-            console.error(`Count mismatch for ${key}: expected ${plan.rows[key].length}, found ${row.value}`);
+        const stored = new Map((await tx.select().from(table)).map((row) => [rowKey(row), new Map(Object.entries(row))]));
+        const expected = plan.rows[key];
+        if (stored.size !== expected.length) {
+            throw new Error(`Verification of ${key} failed: expected ${expected.length} rows, found ${stored.size}`);
+        }
+        for (const row of expected) {
+            const actual = stored.get(rowKey(row));
+            const different = Object.entries(row).filter(([field, value]) => !isDeepStrictEqual(actual?.get(field), value));
+            if (different.length > 0) {
+                throw new Error(`Verification of ${key} ${rowKey(row)} failed: ${different.map(([field]) => field).join(", ")} differ`);
+            }
         }
     }
-    const [bytes] = await db.select({ value: sum(schema.files.size) }).from(schema.files);
-    if (Number(bytes.value ?? 0) !== report.files.bytes) {
-        verified = false;
-        console.error(`File bytes mismatch: expected ${report.files.bytes}, found ${bytes.value}`);
-    }
-    return verified;
 }
 
 /**
@@ -160,11 +233,13 @@ export async function runImport(
             return [table, result.docs] as const;
         }))) as Snapshot;
 
+        const now = options.now ?? Date.now();
         const plan = planImport(snapshot, {
-            now: options.now ?? Date.now(),
+            now,
             autoResolve: options.autoResolve,
             hasFile: (storageId) => exported.hasFile(storageId),
             invalid,
+            unknownTables: await findUnknownTables(exported),
         });
 
         const droppedBy = (tables: ConvexTable[]) => plan.dropped.filter((doc) => tables.includes(doc.table as ConvexTable)).length;
@@ -190,10 +265,15 @@ export async function runImport(
             dropped: plan.dropped,
             resolutions: plan.resolutions,
             blocking: plan.blocking,
+            membershipChanges: await compareMemberships(exported, plan.rows, now),
         };
 
+        if (options.mode === "check") {
+            return { ...report, finishedAt: new Date().toISOString() };
+        }
         if (options.mode === "files-only") {
             await copyFiles(exported, deps.storage, plan, report);
+            await verifyFiles(deps.storage, plan);
             return { ...report, finishedAt: new Date().toISOString() };
         }
 
@@ -211,12 +291,14 @@ export async function runImport(
         }
 
         await copyFiles(exported, deps.storage, plan, report);
+        await verifyFiles(deps.storage, plan);
         report.membershipRefresh = await deps.db.transaction(async (tx) => {
             await insertRows(tx, plan);
+            await verifyRows(tx, plan);
             // Dynamic membership is not imported; the groups feature recomputes it (authoritative).
             return refreshAllDynamicGroups(tx);
         });
-        report.verified = await verifyCounts(deps.db, plan, report);
+        report.verified = true;
         return { ...report, finishedAt: new Date().toISOString() };
     } finally {
         exported.close();

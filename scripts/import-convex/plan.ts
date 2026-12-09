@@ -38,10 +38,13 @@ export type ImportRows = {
     clientUpdates: Insert<typeof schema.clientUpdates>[];
 };
 
+/** A table of the export the importer knows nothing about. */
+export type UnknownTable = { table: string; documents: number };
+
 export type ImportPlan = {
     rows: ImportRows;
     dropped: DroppedDocument[];
-    /** Applied automatically (plan §10: installs keep the newest, one active client version, ...). */
+    /** Applied automatically, because v2 already behaved that way or only one row was ever used. */
     resolutions: Resolution[];
     /** Need a manual decision; applied only with `--auto-resolve`, otherwise the import refuses to run. */
     blocking: Resolution[];
@@ -69,6 +72,28 @@ function groupBy<Item>(items: Item[], key: (item: Item) => string | undefined) {
     return [...groups].filter(([, members]) => members.length > 1);
 }
 
+type Created = { _id: string; _creationTime: number };
+
+/**
+ * Maps documents to rows in creation order, which the device API exposes (release order, detection
+ * rules, ...). `_creationTime` has a sub-millisecond fraction that timestamptz(3) cannot hold, so
+ * documents written by one mutation would tie and fall back to their random IDs: a document that
+ * would sort before its predecessor moves 1 ms past it.
+ */
+function inCreationOrder<Doc extends Created, Row>(
+    docs: Doc[],
+    toRow: (doc: Doc, createdAt: Date) => Row,
+    tieBreaker: (doc: Doc) => string = (doc) => doc._id,
+): Row[] {
+    let last = { time: -Infinity, key: "" };
+    return [...docs].sort((a, b) => a._creationTime - b._creationTime).map((doc) => {
+        const key = tieBreaker(doc);
+        const earliest = key > last.key ? last.time : last.time + 1;
+        last = { time: Math.max(Math.floor(doc._creationTime), earliest), key };
+        return toRow(doc, new Date(last.time));
+    });
+}
+
 const newestFirst = <Doc extends { _creationTime: number }>(rank: (doc: Doc) => number) =>
     (a: Doc, b: Doc) => rank(b) - rank(a) || b._creationTime - a._creationTime;
 
@@ -78,13 +103,15 @@ const newestFirst = <Doc extends { _creationTime: number }>(rank: (doc: Doc) => 
  */
 export function planImport(
     snapshot: Snapshot,
-    options: { now: number; autoResolve: boolean; hasFile: (storageId: string) => boolean; invalid?: InvalidDocument[] },
+    options: {
+        now: number;
+        autoResolve: boolean;
+        hasFile: (storageId: string) => boolean;
+        invalid?: InvalidDocument[];
+        unknownTables?: UnknownTable[];
+    },
 ): ImportPlan {
-    const dropped: DroppedDocument[] = (options.invalid ?? []).map((doc) => ({
-        table: doc.table,
-        id: `line ${doc.line}`,
-        reason: `invalid document: ${doc.error}`,
-    }));
+    const dropped: DroppedDocument[] = [];
     const resolutions: Resolution[] = [];
     const blocking: Resolution[] = [];
     const apply = (resolution: Resolution, needsDecision: boolean) => {
@@ -92,6 +119,16 @@ export function planImport(
         return !needsDecision || options.autoResolve;
     };
     const drop = (table: string, id: string, reason: string) => dropped.push({ table, id, reason });
+
+    for (const { table, documents } of options.unknownTables ?? []) {
+        apply({ kind: "unknown table", key: table, kept: "", affected: [], action: `${documents} documents not imported` }, true);
+    }
+    // Everything that refers to an unreadable document goes with it, so it is never dropped silently.
+    for (const doc of options.invalid ?? []) {
+        const id = doc.id ?? `line ${doc.line}`;
+        apply({ kind: "invalid document", key: `${doc.table} line ${doc.line}`, kept: "", affected: [id], action: `dropped with everything that refers to it (${doc.error})` }, true);
+        drop(doc.table, id, `invalid document: ${doc.error}`);
+    }
 
     function filter<Doc extends { _id: string }>(table: string, docs: Doc[], problem: (doc: Doc) => string | null): Doc[] {
         return docs.filter((doc) => {
@@ -182,19 +219,38 @@ export function planImport(
     const releases = filter("releases", snapshot.releases, (r) => (appIds.has(r.app_id) ? null : `app ${r.app_id} missing`));
     const releaseIds = new Set(releases.map((r) => r._id));
     const missingRelease = (id: string) => (releaseIds.has(id) ? null : `release ${id} missing`);
+    const appNames = new Map(snapshot.apps.map((a) => [a._id, a.display_name]));
+    const releaseNames = new Map(releases.map((r) => [r._id, `${appNames.get(r.app_id)} ${r.version}`]));
+
     // A file is usable when the export has both its `_storage` metadata and its content.
     const availableFiles = new Set(snapshot._storage.filter((file) => options.hasFile(file._id)).map((file) => file._id));
-    const missingFile = (storageId: string) => (availableFiles.has(storageId) ? null : `file ${storageId} missing from the export`);
+    // v2 failed the installation when a file was gone. Without the requirement or script row the client
+    // would install anyway, so the release is disabled until an admin uploads the file again.
+    const incompleteReleases = new Set<string>();
+    function withFile<Doc extends { _id: string; release_id?: string }>(table: string, docs: Doc[], storageId: (doc: Doc) => string | undefined): Doc[] {
+        return docs.filter((doc) => {
+            const file = storageId(doc);
+            if (file === undefined || availableFiles.has(file)) return true;
+            let action = `${table} row dropped`;
+            if (doc.release_id !== undefined) {
+                incompleteReleases.add(doc.release_id);
+                action += `, release "${releaseNames.get(doc.release_id)}" disabled until the file is uploaded again`;
+            }
+            apply({ kind: "file missing from the export", key: file, kept: "", affected: [doc._id], action }, true);
+            drop(table, doc._id, `file ${file} missing from the export`);
+            return false;
+        });
+    }
 
     // v2 read the per-type row with `.first()`, i.e. the oldest one; release_id is unique now.
-    const win32 = dedupe(
+    const win32 = withFile("win32_releases", dedupe(
         "win32_releases",
-        filter("win32_releases", snapshot.win32_releases, (r) => missingRelease(r.release_id) ?? missingFile(r.install_binary_storage_id)),
+        filter("win32_releases", snapshot.win32_releases, (r) => missingRelease(r.release_id)),
         (r) => r.release_id,
         (a, b) => a._creationTime - b._creationTime,
         "win32 row per release",
         false,
-    );
+    ), (r) => r.install_binary_storage_id);
     const winget = dedupe(
         "winget_releases",
         filter("winget_releases", snapshot.winget_releases, (r) => missingRelease(r.release_id)),
@@ -204,11 +260,19 @@ export function planImport(
         false,
     );
     const detections = filter("detection_rules", snapshot.detection_rules, (r) => missingRelease(r.release_id));
-    const requirements = filter("release_requirements", snapshot.release_requirements, (r) => missingRelease(r.release_id) ?? missingFile(r.storage_id));
-    const scripts = filter("release_scripts", snapshot.release_scripts, (s) =>
-        missingRelease(s.release_id) ?? (s.storage_id ? missingFile(s.storage_id) : null));
+    const requirements = withFile(
+        "release_requirements",
+        filter("release_requirements", snapshot.release_requirements, (r) => missingRelease(r.release_id)),
+        (r) => r.storage_id,
+    );
+    const scripts = withFile(
+        "release_scripts",
+        filter("release_scripts", snapshot.release_scripts, (s) => missingRelease(s.release_id)),
+        (s) => s.storage_id,
+    );
 
-    // Group assignments: (release, group) is unique now. Exclude wins over include (as in assignment resolution), then the oldest.
+    // Group assignments: (release, group) is unique now. Exclude wins over include, then the oldest, which
+    // is the one v2 applied when a group was assigned twice (`resolveAssignments` in convex/apps.ts).
     const assignmentOrder = (a: { assign_type: string; _creationTime: number }, b: { assign_type: string; _creationTime: number }) =>
         Number(b.assign_type === "exclude") - Number(a.assign_type === "exclude") || a._creationTime - b._creationTime;
     const staticAssignments = dedupe(
@@ -218,7 +282,7 @@ export function planImport(
         (a) => `${a.release_id}/${a.group_id}`,
         assignmentOrder,
         "static group assignment",
-        true,
+        false,
     );
     const dynamicAssignments = dedupe(
         "dynamic_group_releases",
@@ -227,7 +291,7 @@ export function planImport(
         (a) => `${a.release_id}/${a.group_id}`,
         assignmentOrder,
         "dynamic group assignment",
-        true,
+        false,
     );
 
     // Install state: one row per (computer, app); the newest report wins.
@@ -244,7 +308,7 @@ export function planImport(
     );
 
     // Client updates: at most one active version, the newest.
-    const clientUpdates = filter("client_updates", snapshot.client_updates, (u) => missingFile(u.storage_id));
+    const clientUpdates = withFile("client_updates", snapshot.client_updates, (u) => u.storage_id);
     const active = clientUpdates.filter((u) => u.is_active).sort(newestFirst(() => 0));
     const deactivated = new Set(active.slice(1).map((u) => u._id));
     if (active.length > 1) {
@@ -260,9 +324,9 @@ export function planImport(
     const storage = snapshot._storage.filter((file) => fileNames.has(file._id) && availableFiles.has(file._id));
 
     const rows: ImportRows = {
-        files: storage.map((file) => ({
+        files: inCreationOrder(storage, (file, createdAt) => ({
             id: file._id,
-            createdAt: date(file._creationTime),
+            createdAt,
             objectKey: `files/${file._id}`,
             size: int(file.size),
             sha256: storageSha256Hex(file.sha256),
@@ -294,11 +358,11 @@ export function planImport(
             createdAt: date(a.createdAt),
             updatedAt: date(a.updatedAt),
         })),
-        computers: computers.map((c) => {
+        computers: inCreationOrder(computers, (c, createdAt) => {
             const rustdeskId = c.rustdesk_id !== undefined ? Math.round(c.rustdesk_id) : null;
             return {
                 id: c._id,
-                createdAt: date(c._creationTime),
+                createdAt,
                 name: c.name,
                 jkt: clearedJkt.has(c._id) ? null : c.jkt || null,
                 rustdeskId: rustdeskId !== null && Number.isSafeInteger(rustdeskId) ? rustdeskId : null,
@@ -313,9 +377,9 @@ export function planImport(
                 hardware: c.hardware ?? null,
             };
         }),
-        enrollmentTokens: enrollmentTokens.map((t) => ({
+        enrollmentTokens: inCreationOrder(enrollmentTokens, (t, createdAt) => ({
             id: t._id,
-            createdAt: date(t._creationTime),
+            createdAt,
             tokenHash: t.token_hash,
             name: text(t.name),
             tokenFragment: text(t.token_fragment),
@@ -324,9 +388,9 @@ export function planImport(
             expiresAt: optionalDate(t.expires_at),
             lastUsedAt: optionalDate(t.last_used_at),
         })),
-        refreshTokens: refreshTokens.map((t) => ({
+        refreshTokens: inCreationOrder(refreshTokens, (t, createdAt) => ({
             id: t._id,
-            createdAt: date(t._creationTime),
+            createdAt,
             computerId: t.computer_id,
             tokenHash: t.token_hash,
             jkt: t.jkt,
@@ -335,9 +399,9 @@ export function planImport(
             graceUntil: optionalDate(t.grace_until),
             lastUsedAt: optionalDate(t.last_used_at),
         })),
-        tasks: tasks.map((t) => ({
+        tasks: inCreationOrder(tasks, (t, createdAt) => ({
             id: t._id,
-            createdAt: date(t._creationTime),
+            createdAt,
             computerId: t.computer_id,
             taskType: t.task_type,
             status: t.status,
@@ -346,42 +410,42 @@ export function planImport(
             startedAt: optionalDate(t.started_at),
             finishAt: optionalDate(t.finish_at),
         })),
-        computerGroups: snapshot.computer_groups.map((g) => ({
+        computerGroups: inCreationOrder(snapshot.computer_groups, (g, createdAt) => ({
             id: g._id,
-            createdAt: date(g._creationTime),
+            createdAt,
             displayName: g.display_name,
             description: text(g.description),
         })),
-        computerGroupMembers: members.map((m) => ({ groupId: m.group_id, computerId: m.computer_id, createdAt: date(m._creationTime) })),
-        dynamicComputerGroups: dynamicGroups.map(({ group, rule }) => ({
+        computerGroupMembers: inCreationOrder(members, (m, createdAt) => ({ groupId: m.group_id, computerId: m.computer_id, createdAt }), (m) => `${m.group_id}/${m.computer_id}`),
+        dynamicComputerGroups: inCreationOrder(dynamicGroups.map(({ group, rule }) => ({ ...group, rule })), (group, createdAt) => ({
             id: group._id,
-            createdAt: date(group._creationTime),
+            createdAt,
             displayName: group.display_name,
             description: text(group.description),
-            ruleExpression: rule,
+            ruleExpression: group.rule,
             lastEvaluatedAt: optionalDate(group.last_evaluated_at),
         })),
-        apps: snapshot.apps.map((a) => ({
+        apps: inCreationOrder(snapshot.apps, (a, createdAt) => ({
             id: a._id,
-            createdAt: date(a._creationTime),
+            createdAt,
             displayName: a.display_name,
             description: text(a.description),
             publisher: a.publisher,
             autoUpdate: a.auto_update,
         })),
-        releases: releases.map((r) => ({
+        releases: inCreationOrder(releases, (r, createdAt) => ({
             id: r._id,
-            createdAt: date(r._creationTime),
+            createdAt,
             appId: r.app_id,
             version: r.version,
             installerType: r.installer_type,
-            disabledAt: optionalDate(r.disabled_at),
+            disabledAt: optionalDate(r.disabled_at) ?? (incompleteReleases.has(r._id) ? date(options.now) : null),
             uninstallPrevious: r.uninstall_previous,
             versionSortKey: versionSortKey(r.version),
         })),
-        win32Releases: win32.map((r) => ({
+        win32Releases: inCreationOrder(win32, (r, createdAt) => ({
             id: r._id,
-            createdAt: date(r._creationTime),
+            createdAt,
             releaseId: r.release_id,
             installerName: r.installer_name,
             installBinaryFileId: r.install_binary_storage_id,
@@ -390,17 +454,17 @@ export function planImport(
             uninstallScript: r.uninstall_script,
             installBinarySize: optionalInt(r.install_binary_size),
         })),
-        wingetReleases: winget.map((r) => ({ id: r._id, createdAt: date(r._creationTime), releaseId: r.release_id, wingetId: r.winget_id })),
-        detectionRules: detections.map((r) => ({
+        wingetReleases: inCreationOrder(winget, (r, createdAt) => ({ id: r._id, createdAt, releaseId: r.release_id, wingetId: r.winget_id })),
+        detectionRules: inCreationOrder(detections, (r, createdAt) => ({
             id: r._id,
-            createdAt: date(r._creationTime),
+            createdAt,
             releaseId: r.release_id,
             type: r.type,
             config: r.config,
         })),
-        releaseRequirements: requirements.map((r) => ({
+        releaseRequirements: inCreationOrder(requirements, (r, createdAt) => ({
             id: r._id,
-            createdAt: date(r._creationTime),
+            createdAt,
             releaseId: r.release_id,
             timeoutSeconds: int(r.timeout_seconds),
             runAsSystem: r.run_as_system,
@@ -409,9 +473,9 @@ export function planImport(
             hash: r.hash,
             byteSize: optionalInt(r.byte_size),
         })),
-        releaseScripts: scripts.map((s) => ({
+        releaseScripts: inCreationOrder(scripts, (s, createdAt) => ({
             id: s._id,
-            createdAt: date(s._creationTime),
+            createdAt,
             releaseId: s.release_id,
             phase: s.phase,
             engine: s.engine,
@@ -422,25 +486,25 @@ export function planImport(
             hash: s.hash,
             byteSize: optionalInt(s.byte_size),
         })),
-        computerGroupReleases: staticAssignments.map((a) => ({
+        computerGroupReleases: inCreationOrder(staticAssignments, (a, createdAt) => ({
             id: a._id,
-            createdAt: date(a._creationTime),
+            createdAt,
             releaseId: a.release_id,
             groupId: a.group_id,
             assignType: a.assign_type,
             action: a.action,
         })),
-        dynamicGroupReleases: dynamicAssignments.map((a) => ({
+        dynamicGroupReleases: inCreationOrder(dynamicAssignments, (a, createdAt) => ({
             id: a._id,
-            createdAt: date(a._creationTime),
+            createdAt,
             releaseId: a.release_id,
             groupId: a.group_id,
             assignType: a.assign_type,
             action: a.action,
         })),
-        computerAppsInstalls: installs.map((i) => ({
+        computerAppsInstalls: inCreationOrder(installs, (i, createdAt) => ({
             id: i._id,
-            createdAt: date(i._creationTime),
+            createdAt,
             computerId: i.computer_id,
             appId: i.app_id,
             status: i.status,
@@ -451,9 +515,9 @@ export function planImport(
             statusUpdatedAt: optionalDate(i.status_updated_at),
             reinstallRequestedAt: optionalDate(i.reinstall_requested_at),
         })),
-        clientUpdates: clientUpdates.map((u) => ({
+        clientUpdates: inCreationOrder(clientUpdates, (u, createdAt) => ({
             id: u._id,
-            createdAt: date(u._creationTime),
+            createdAt,
             version: u.version,
             fileId: u.storage_id,
             hash: u.hash,

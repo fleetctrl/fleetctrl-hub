@@ -7,8 +7,9 @@ import { createDatabase } from "@/server/db/client";
 import { createS3Storage } from "@/server/storage/s3";
 import { ImportBlockedError, runImport, type ImportMode, type ImportReport } from "./run";
 
-const USAGE = `Usage: import-convex --zip <export.zip> [--dry-run | --files-only] [--auto-resolve] [--report <path>]
+const USAGE = `Usage: import-convex --zip <export.zip> [--check | --dry-run | --files-only] [--auto-resolve] [--report <path>]
 
+  --check         Parse and audit the export only; needs no target and can run while v2 is in use.
   --dry-run       Parse and audit the export, check the target, write the report; changes nothing.
   --files-only    Pre-copy files to the bucket while v2 is still running (files are immutable).
   --auto-resolve  Apply the default resolution to conflicts that otherwise need a decision.
@@ -34,7 +35,7 @@ function summarize(report: ImportReport) {
     }
     lines.push("", `Not imported: ${Object.entries(report.skipped).map(([table, total]) => `${table} ${total}`).join(", ")}`);
     lines.push(`Files: ${report.files.referenced} referenced (${(report.files.bytes / 1024 / 1024).toFixed(1)} MiB), ${report.files.copied} copied, ${report.files.alreadyPresent} already present, ${report.files.skippedUnreferenced} unreferenced skipped`);
-    if (report.mode !== "files-only") {
+    if (report.mode === "dry-run" || report.mode === "import") {
         lines.push(`Target: migrations ${report.preflight.migrationsApplied ? "applied" : "MISSING"}, ${report.preflight.targetEmpty ? "empty" : `NOT EMPTY (${report.preflight.nonEmptyTables.join(", ")})`}`);
     }
     if (report.dropped.length > 0) {
@@ -53,8 +54,15 @@ function summarize(report: ImportReport) {
         lines.push("", `${title} (${items.length}):`);
         for (const item of items) lines.push(`  ${item.kind} "${item.key}": keep ${item.kept || "-"}, ${item.action}: ${item.affected.join(", ")}`);
     }
+    const { gained, lost } = report.membershipChanges;
+    if (gained.length + lost.length > 0) {
+        lines.push("", `Dynamic group memberships that differ from v2 (${gained.length} gained, ${lost.length} lost); they change which apps a computer is assigned:`);
+        const changes = [...gained.map((change) => ({ ...change, sign: "+" })), ...lost.map((change) => ({ ...change, sign: "-" }))];
+        for (const { sign, computer, group } of changes.slice(0, 30)) lines.push(`  ${sign} ${computer} in "${group}"`);
+        if (changes.length > 30) lines.push(`  ... ${changes.length - 30} more in the report`);
+    }
     if (report.membershipRefresh) lines.push("", `Dynamic memberships recomputed: ${report.membershipRefresh.added} across ${report.membershipRefresh.groups} groups`);
-    if (report.verified !== undefined) lines.push(`Verification: ${report.verified ? "counts and bytes match" : "MISMATCH"}`);
+    if (report.verified) lines.push("Verification: every row and every file was read back and matches the export");
     return lines.join("\n");
 }
 
@@ -62,6 +70,7 @@ async function main() {
     const { values } = parseArgs({
         options: {
             zip: { type: "string" },
+            check: { type: "boolean", default: false },
             "dry-run": { type: "boolean", default: false },
             "files-only": { type: "boolean", default: false },
             "auto-resolve": { type: "boolean", default: false },
@@ -73,7 +82,7 @@ async function main() {
         console.log(USAGE);
         process.exit(values.help ? 0 : 1);
     }
-    const mode: ImportMode = values["files-only"] ? "files-only" : values["dry-run"] ? "dry-run" : "import";
+    const mode: ImportMode = values.check ? "check" : values["files-only"] ? "files-only" : values["dry-run"] ? "dry-run" : "import";
     const env = envSchema.parse(process.env);
     const pool = new Pool({ connectionString: env.DATABASE_URL, max: 2 });
     const storage = createS3Storage({
@@ -93,7 +102,7 @@ async function main() {
         await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
         console.log(summarize(report));
         console.log(`\nReport: ${reportPath}`);
-        if (report.verified === false) process.exit(1);
+        if (mode === "check" && report.blocking.length > 0) process.exit(2);
         if (mode === "dry-run" && (report.blocking.length > 0 || !report.preflight.targetEmpty)) process.exit(2);
     } finally {
         await pool.end();
