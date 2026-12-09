@@ -25,7 +25,8 @@ export async function createPostgresTestDatabase(): Promise<{ db: Database; pool
         pool,
         close: async () => {
             await pool.end();
-            await admin.query(`drop database "${name}" with (force)`);
+            // Not "with (force)": it would kill connections that are still closing, which pg reports as an error.
+            await admin.query(`drop database "${name}"`);
             await admin.end();
         },
     };

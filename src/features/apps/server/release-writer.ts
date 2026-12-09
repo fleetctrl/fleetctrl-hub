@@ -130,9 +130,14 @@ export async function writeReleaseChildren(
         });
     }
 
+    const { installGroups, uninstallGroups } = input.assignments;
+    const assigned = new Set([...installGroups, ...uninstallGroups].map((group) => `${group.groupType}/${group.groupId}`));
+    if (assigned.size < installGroups.length + uninstallGroups.length) {
+        throw new DomainError("Each group can be assigned to a release only once");
+    }
     for (const [groups, action] of [
-        [input.assignments.installGroups, "install"],
-        [input.assignments.uninstallGroups, "uninstall"],
+        [installGroups, "install"],
+        [uninstallGroups, "uninstall"],
     ] as const) {
         for (const group of groups) {
             const values = { releaseId, groupId: group.groupId, assignType: group.mode, action };

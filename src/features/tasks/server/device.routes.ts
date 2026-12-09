@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
+import { readDeviceJson } from "@/server/http/device-json";
 import type { DeviceEnv } from "@/server/security/require-device";
 import { getPendingTasks, updateTaskStatus } from "./service";
 
@@ -10,7 +11,7 @@ export function tasksDeviceRoutes(deps: AppDeps) {
             return c.json({ tasks });
         })
         .patch("/task/:taskId", async (c) => {
-            const body = await c.req.json();
+            const body = await readDeviceJson(c);
             const { status, error } = body as { status?: string; error?: string };
 
             if (!status) {

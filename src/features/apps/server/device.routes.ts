@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { streamFile } from "@/features/files/server";
 import type { AppDeps } from "@/server/deps";
+import { readDeviceJson } from "@/server/http/device-json";
 import type { DeviceEnv } from "@/server/security/require-device";
 import { INSTALL_STATUSES, installStateBodySchema, type InstallStatus } from "../contract";
 import {
@@ -38,7 +39,7 @@ export function appsDeviceRoutes(deps: AppDeps) {
             return response ?? c.json({ error: "Script not found or access denied" }, 404);
         })
         .patch("/apps/release/:releaseId/state", async (c) => {
-            const parsed = installStateBodySchema.safeParse(await c.req.json().catch(() => null));
+            const parsed = installStateBodySchema.safeParse(await readDeviceJson(c).catch(() => null));
             if (!parsed.success) {
                 return c.json({ error: "Invalid install state payload" }, 400);
             }

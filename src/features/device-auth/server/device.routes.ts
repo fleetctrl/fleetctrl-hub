@@ -1,12 +1,32 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { AppDeps } from "@/server/deps";
+import { readDeviceJson } from "@/server/http/device-json";
 import { verifyDPoP } from "@/server/security/dpop";
 import { expectedHtu } from "@/server/security/dpop-request";
 import { storeJti } from "@/server/security/jti";
-import { enroll, isEnrolled, recover, refreshTokensFor } from "./service";
+import { DeviceAuthError, enroll, isEnrolled, recover, refreshTokensFor } from "./service";
+
+/**
+ * Rejections keep the status and message of v2. Server failures (database down) become a 500:
+ * the client answers a 401 by discarding its tokens and backing off for up to 15 minutes.
+ */
+function rejected(c: Context, error: unknown, status: 400 | 401) {
+    if (error instanceof DeviceAuthError || error instanceof SyntaxError) {
+        return c.json({ error: error.message }, status);
+    }
+    throw error;
+}
 
 /** Public device routes (no access token yet). Ported from convex/http.ts with the same status codes. */
 export function deviceAuthDeviceRoutes(deps: AppDeps) {
+    const verifyProof = async (c: Context, dpopHeader: string) => {
+        try {
+            return await verifyDPoP(dpopHeader, c.req.method, expectedHtu(c, deps.tokens.apiUrl));
+        } catch (error: unknown) {
+            throw new DeviceAuthError(error instanceof Error ? error.message : "Invalid DPoP proof");
+        }
+    };
+
     return new Hono()
         .post("/enroll", async (c) => {
             try {
@@ -15,7 +35,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                     return c.json({ error: "Missing enrollment-token" }, 400);
                 }
 
-                const body = await c.req.json();
+                const body = (await readDeviceJson(c)) ?? {};
                 const { name, jkt, device_id } = body as {
                     name?: string;
                     jkt?: string;
@@ -33,7 +53,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                         return c.json({ error: "Missing DPoP header" }, 401);
                     }
 
-                    const dpopResult = await verifyDPoP(dpopHeader, c.req.method, expectedHtu(c, deps.tokens.apiUrl));
+                    const dpopResult = await verifyProof(c, dpopHeader);
 
                     if (!(await storeJti(deps.db, dpopResult.jti))) {
                         return c.json({ error: "Replayed DPoP proof" }, 401);
@@ -69,8 +89,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                     201,
                 );
             } catch (error: unknown) {
-                const message = error instanceof Error ? error.message : "Enrollment failed";
-                return c.json({ error: message }, 400);
+                return rejected(c, error, 400);
             }
         })
         // Behavior change from v2: a deleted computer now gets 404 (v2 only checked the ID format).
@@ -88,7 +107,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
         })
         .post("/token/refresh", async (c) => {
             try {
-                const body = await c.req.json();
+                const body = (await readDeviceJson(c)) ?? {};
                 const { refresh_token } = body as { refresh_token?: string };
 
                 if (!refresh_token) {
@@ -101,7 +120,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                     return c.json({ error: "Missing DPoP header" }, 401);
                 }
 
-                const dpopResult = await verifyDPoP(dpopHeader, c.req.method, expectedHtu(c, deps.tokens.apiUrl));
+                const dpopResult = await verifyProof(c, dpopHeader);
 
                 if (!(await storeJti(deps.db, dpopResult.jti))) {
                     return c.json({ error: "Replayed DPoP proof" }, 401);
@@ -110,8 +129,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                 const result = await refreshTokensFor(deps, { refreshToken: refresh_token, dpopJkt: dpopResult.jkt });
                 return c.json({ tokens: result });
             } catch (error: unknown) {
-                const message = error instanceof Error ? error.message : "Token refresh failed";
-                return c.json({ error: message }, 401);
+                return rejected(c, error, 401);
             }
         })
         .post("/token/recover", async (c) => {
@@ -121,7 +139,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                     return c.json({ error: "Missing DPoP header" }, 401);
                 }
 
-                const dpopResult = await verifyDPoP(dpopHeader, c.req.method, expectedHtu(c, deps.tokens.apiUrl));
+                const dpopResult = await verifyProof(c, dpopHeader);
 
                 if (!(await storeJti(deps.db, dpopResult.jti))) {
                     return c.json({ error: "Replayed DPoP proof" }, 401);
@@ -130,8 +148,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                 const result = await recover(deps, dpopResult.jkt);
                 return c.json({ tokens: result });
             } catch (error: unknown) {
-                const message = error instanceof Error ? error.message : "Token recovery failed";
-                return c.json({ error: message }, 401);
+                return rejected(c, error, 401);
             }
         });
 }

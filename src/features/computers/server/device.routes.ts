@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
+import { readDeviceJson } from "@/server/http/device-json";
 import type { DeviceEnv } from "@/server/security/require-device";
 import { inventorySchema } from "../contract";
 import { recordPresence, updateInventory } from "./service";
@@ -12,7 +13,7 @@ export function computersDeviceRoutes(deps: AppDeps) {
         })
         // Keep the old route for existing clients during a gradual rollout.
         .on("PATCH", ["/computer/rustdesk-sync", "/computer/hardware-sync"], async (c) => {
-            const parsed = inventorySchema.safeParse(await c.req.json().catch(() => null));
+            const parsed = inventorySchema.safeParse(await readDeviceJson(c).catch(() => null));
             if (!parsed.success) return c.json({ error: "Invalid inventory payload" }, 400);
             const data = parsed.data;
             const clientVersion = c.req.header("X-Client-Version");

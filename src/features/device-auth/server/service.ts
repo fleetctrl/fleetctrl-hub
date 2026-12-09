@@ -24,6 +24,9 @@ const PURGE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Deps = { db: Database; tokens: TokenConfig };
 
+/** The device was turned down; the message is part of the device API. Other errors are server failures. */
+export class DeviceAuthError extends Error {}
+
 /** Whether a device ID belongs to an existing computer (404 in the route otherwise). */
 export async function isEnrolled(db: Database, deviceId: string): Promise<boolean> {
     return (await getComputer(db, deviceId)) !== null;
@@ -51,10 +54,10 @@ async function consumeEnrollmentToken(tx: Database, tokenHash: string) {
     if (consumed) return;
 
     const [token] = await tx.select().from(enrollmentTokens).where(eq(enrollmentTokens.tokenHash, tokenHash));
-    if (!token) throw new Error("Invalid enrollment token");
-    if (token.disabled) throw new Error("Enrollment token is disabled");
-    if (token.remainingUses === 0) throw new Error("Enrollment token has no remaining uses");
-    throw new Error("Enrollment token has expired");
+    if (!token) throw new DeviceAuthError("Invalid enrollment token");
+    if (token.disabled) throw new DeviceAuthError("Enrollment token is disabled");
+    if (token.remainingUses === 0) throw new DeviceAuthError("Enrollment token has no remaining uses");
+    throw new DeviceAuthError("Enrollment token has expired");
 }
 
 /** Enrolls a new computer, or re-enrolls an existing one (`deviceId` given), and opens a token session. */
@@ -73,14 +76,14 @@ export async function enroll(
 
             const existing = args.deviceId ? await getComputer(tx, args.deviceId) : null;
             if (args.deviceId && !existing) {
-                throw new Error("Unknown device ID");
+                throw new DeviceAuthError("Unknown device ID");
             }
 
             let computerId: string;
             let tokenJkt = args.jkt;
             if (existing) {
                 if (existing.jkt && existing.jkt !== args.jkt) {
-                    throw new Error("Device proof mismatch");
+                    throw new DeviceAuthError("Device proof mismatch");
                 }
                 tokenJkt = existing.jkt ?? args.jkt;
                 await updateComputerIdentity(tx, existing.id, { jkt: tokenJkt, name: args.name });
@@ -100,7 +103,7 @@ export async function enroll(
         });
     } catch (error) {
         // computers.jkt is unique: another computer already enrolled with this key.
-        if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) throw new Error("Device key is already enrolled");
+        if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) throw new DeviceAuthError("Device key is already enrolled");
         throw error;
     }
 
@@ -130,17 +133,17 @@ export async function refreshTokensFor(deps: Deps, args: { refreshToken: string;
             .for("update");
 
         if (!rt) {
-            throw new Error("Invalid refresh token");
+            throw new DeviceAuthError("Invalid refresh token");
         }
 
         if (rt.jkt !== args.dpopJkt) {
-            throw new Error("Device proof mismatch");
+            throw new DeviceAuthError("Device proof mismatch");
         }
 
         const now = new Date();
         if (rt.status === "ACTIVE") {
             if (rt.expiresAt < now) {
-                throw new Error("Refresh token expired");
+                throw new DeviceAuthError("Refresh token expired");
             }
             await tx
                 .update(refreshTokens)
@@ -148,10 +151,10 @@ export async function refreshTokensFor(deps: Deps, args: { refreshToken: string;
                 .where(eq(refreshTokens.id, rt.id));
         } else {
             if (!rt.graceUntil || now > rt.graceUntil) {
-                throw new Error("Refresh token not in grace period");
+                throw new DeviceAuthError("Refresh token not in grace period");
             }
             if (rt.lastUsedAt) {
-                throw new Error("Refresh token grace already used");
+                throw new DeviceAuthError("Refresh token grace already used");
             }
             await tx.update(refreshTokens).set({ lastUsedAt: now }).where(eq(refreshTokens.id, rt.id));
         }
@@ -178,7 +181,7 @@ export async function refreshTokensFor(deps: Deps, args: { refreshToken: string;
 export async function recover(deps: Deps, jkt: string) {
     const computer = await findComputerByJkt(deps.db, jkt);
     if (!computer) {
-        throw new Error("Unknown device jkt");
+        throw new DeviceAuthError("Unknown device jkt");
     }
 
     const refreshToken = generateRefreshToken();

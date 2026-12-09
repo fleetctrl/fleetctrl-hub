@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { appsAdminRoutes, appsDeviceRoutes } from "@/features/apps/server";
@@ -36,7 +37,16 @@ function createDeviceApp(deps: AppDeps) {
             maxAge: 86400,
         }),
     );
-    device.get("/health", (c) => c.json({ status: "ok" }));
+    // Clients wait for a healthy server before every request, so an unreachable database must not look healthy.
+    device.get("/health", async (c) => {
+        try {
+            await deps.db.execute(sql`select 1`);
+        } catch (error) {
+            console.error("[health] database unavailable:", error instanceof Error ? error.message : error);
+            return c.json({ status: "unavailable" }, 503);
+        }
+        return c.json({ status: "ok" });
+    });
     device.route("/", deviceAuthDeviceRoutes(deps));
     device.route("/", clientUpdatesPublicRoutes(deps));
 

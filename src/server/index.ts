@@ -10,7 +10,9 @@ import { createS3Storage } from "./storage/s3";
 
 async function main() {
     const env = readEnv();
-    const pool = new Pool({ connectionString: env.DATABASE_URL, max: 10 });
+    const pool = new Pool({ connectionString: env.DATABASE_URL, max: 10, connectionTimeoutMillis: 10_000 });
+    // Idle connections break when Postgres restarts; the pool replaces them. Unhandled, the event ends the process.
+    pool.on("error", (error) => console.error("[db] idle connection lost:", error.message));
     const db = createDatabase(pool);
     const storage = createS3Storage({
         endpoint: env.S3_ENDPOINT,
