@@ -104,10 +104,11 @@ installation with:
 
 ```bash
 ./manage.sh self-update
+./manage.sh check-migration       # rehearsal on your data, without downtime
 ./manage.sh migrate-from-convex
 ```
 
-The command exports Convex, shows a dry-run report of the import, imports into Postgres and starts v3. Convex data
-is never modified, so `./manage.sh rollback-to-convex` returns to v2 (changes made on v3 are lost). Admins sign in
+The upgrade exports Convex, shows a dry-run report of the import, imports into Postgres and starts v3; if it fails
+before v3 is reachable, v2 is started again. Convex data is never modified, so `./manage.sh rollback-to-convex` returns to v2 (changes made on v3 are lost). Admins sign in
 again after the upgrade. Once v3 works, `./manage.sh cleanup-convex` removes Convex for good. Details:
 [docs/migration-convex-to-postgres.md](docs/migration-convex-to-postgres.md).

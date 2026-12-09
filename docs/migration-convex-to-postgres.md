@@ -15,11 +15,17 @@ Next.js stays, but becomes a UI-only app that calls the Hono API. The code is or
 Phases 0–5 are implemented. Phase 6 (deleting `convex/` and the Convex dependencies) waits for the rollback window,
 as planned. Still to do before the cutover:
 
-- Run the device contract suite against v2 (`CONTRACT_BASE_URL=https://<host>/api CONTRACT_ENROLLMENT_TOKEN=<token> pnpm vitest run tests/contract/device-api.test.ts`) and
-  a real Go client end to end against compose v3 (enroll → assigned → download → state → self-update).
-- Rehearse `manage.sh migrate-from-convex` and `rollback-to-convex` on a production-sized export and measure downtime.
-- Run the importer dry run on the production export: the local backups contain a duplicate static-group assignment
-  (same release and group twice), which needs a decision.
+- Publish a prerelease (`v3.0.0-rc.1`). It creates the `fleetctrl-api` package, which must be public (or the server
+  logged in to GHCR), and does not move `:latest`.
+- Run `manage.sh check-migration` on the production installation: it audits the real data without downtime.
+- A real Go client end to end against compose v3 (enroll → assigned → download → state → self-update).
+
+Rehearsed on 2026-12-09 with a v2.7.0 installation made by its own `manage.sh setup` (published images, 204 computers,
+14 apps, 1952 install states, 10 MB of files): `check-migration`, an upgrade declined before the import (v2 came back by
+itself), the full upgrade, `rollback-to-convex`, a second upgrade, `backup`, `restore` and `cleanup-convex`. After each
+step, 4 simulated devices with real DPoP keys continued with their v2 tokens, and `/tasks`, `/apps/assigned`, the client
+version and every download matched v2 (JSON key order and fractions of milliseconds aside); both admins signed in with
+their v2 passwords. Downtime was about a minute; with production data it grows with the size of the stored files.
 
 Verified so far: 71 new tests (feature, importer and device-contract tests on PGlite; concurrency tests on Postgres 17),
 the contract suite over HTTP against a running v3 API with Postgres 17 and RustFS, a real import of a local Convex
@@ -55,9 +61,16 @@ export (files verified against `_storage` hashes), and the dashboard driven in h
   queries refetch, and cross-feature effects (deleting a computer changes group counts) need no wiring.
 - Release edits keep the stored name, hash and size of files that did not change. The v2 release form re-sends
   unchanged files with placeholder names (`installer.zip`, `script.ps1`), which renamed installers on every edit.
-- The importer resolves some conflicts automatically (installs per computer and app, active client versions, one
-  win32/winget row per release) and asks for a decision on others (duplicate `jkt`, token hashes, group assignments,
-  user emails, invalid dynamic-group rules); `--auto-resolve` applies the listed default.
+- The importer resolves some conflicts automatically, the way v2 behaved: installs per computer and app, active client
+  versions, one win32/winget row per release, and duplicate group assignments (exclude wins, then the oldest). It asks
+  for a decision on others: duplicate `jkt`, token hashes and user emails, invalid dynamic-group rules, unreadable
+  documents, unknown tables and files missing from the export; `--auto-resolve` applies the listed default.
+- A release whose installer, requirement or script file is missing from the export is imported disabled. Without the
+  requirement or script row, the client would install the app without that check.
+- `/apps/assigned` keeps v2's order (by the creation of groups and assignments): the client installs the last release
+  it receives. Rows created in the same millisecond are moved apart by 1 ms on import to keep that order.
+- `/health` answers 503 while the database is unreachable. Clients check it before every request and wait, instead of
+  treating failed requests as rejected tokens.
 - The presence stream sets `Cache-Control: no-transform`: compressing proxies (Next's dev server gzips by default)
   otherwise buffer the events.
 - Unused v2 queries and mutations were not ported (e.g. `enrollmentTokens.disable`, `apps.getReleases`).
@@ -343,20 +356,21 @@ Scope: only the online/offline status, which comes from `last_connection`. Going
 
 **Input**: the zip that `manage.sh backup` already produces (`npx convex export --include-file-storage`). It holds the app tables, the `_storage` metadata and files, and the Better Auth component tables.
 
-`scripts/import-convex/index.ts --zip <path> [--dry-run]` is the one tool allowed to write every feature's tables:
+`scripts/import-convex/index.ts --zip <path> [--check | --dry-run | --files-only]` is the one tool allowed to write every feature's tables:
 
 1. **Preflight**: the target database is empty (refuse otherwise), migrations are applied, and the bucket exists.
 2. **Stream** JSONL per table (`yauzl`, random access, so multi-GB exports never load into memory).
 3. **Audit and report.** Convex enforces no foreign keys, so expect dirty data:
    - Orphans (child rows whose parent is missing) are dropped and listed.
-   - Duplicates against the new unique constraints: installs per `(computer, app)` keep the newest `status_updated_at`; multiple active client updates keep the newest; duplicate `jkt`, token hashes, `(app_id, version)` and group assignments are reported for a manual decision.
-   - `--dry-run` stops here and prints the report.
+   - Duplicates against the new unique constraints: installs per `(computer, app)` keep the newest `status_updated_at`; multiple active client updates keep the newest; duplicate group assignments keep what v2 applied. Duplicate `jkt`, token hashes and user emails are reported for a manual decision.
+   - Dynamic memberships are computed and compared with v2's `dynamic_group_members`; differences are listed, because they change which apps a computer gets.
+   - `--dry-run` stops here and prints the report. `--check` does the same without a target database.
 4. **Files**: `PutObject` each `_storage` entry to `files/<convexStorageId>`, check size and SHA-256 (Convex stores base64 SHA-256), and insert `files` rows.
 5. **Rows**: insert in FK order inside one transaction, in batches of about 1000. `_creationTime` becomes `created_at`; ms numbers become `timestamptz`.
 6. **Auth**: import `user` and `account`. Credential password hashes are Better Auth's own scrypt format and work with any adapter. Skip `session`, `verification` and `jwks`; admins sign in again.
 7. **Refresh tokens**: import tokens that are `ACTIVE` and unexpired, and `REVOKED` tokens still inside their grace window. Drop the rest.
 8. **Dynamic membership**: not imported. It is recomputed through the `groups` public API after import, which is authoritative.
-9. **Verify**: per-table counts (source − dropped = target), file count and total bytes. Write a JSON report next to the zip.
+9. **Verify**: every row is read back inside the transaction and compared field by field, and every object is read back and checked against its size and SHA-256. A difference rolls the import back. Write a JSON report next to the zip.
 
 Re-running means dropping the database and starting again; the importer never merges.
 
@@ -375,12 +389,16 @@ Optimization if file copy dominates downtime: files are immutable, so pre-copy o
 
 ### Operator runbook: `manage.sh migrate-from-convex`
 
-1. Check that v2 is healthy, then run `cmd_backup` to produce the export zip with files.
-2. Stop `hub` and `proxy`. Devices back off and retry (`waitForServerOnline` in the client transport).
+`manage.sh check-migration` is the rehearsal: it exports the running v2 and audits the export, without downtime.
+
+1. While v2 runs: check that it is healthy and that there is enough disk space, read `API_URL`, `JWT_SECRET` and `ALLOW_REGISTRATION` from the Convex deployment (they can differ from `.env`, and devices are bound to them), download the v3 files and images, and pin the v2 images by digest. v2 and v3 publish the hub under the same name, so without the pin a rollback could start the v3 hub.
+2. Stop `hub` and `proxy`, then export Convex with files, so no write is missed. Devices back off and retry (`waitForServerOnline` in the client transport).
 3. Save `docker-compose.yml`, `Caddyfile` and `.env` as `*.v2.bak`, write the v3 versions, and add the new env vars.
 4. Start `postgres`, `rustfs`, `rustfs-init` and `db-migrate`. Run the importer with `--dry-run`, show the report, ask for confirmation, then run the real import.
 5. Start `api`, `hub` and `proxy`, then run smoke checks: `/api/health`, `/api/client/version`, the sign-in page, and a DPoP-signed request from a test device.
 6. Stop `convex` and `convex-dashboard`, keeping their volumes.
+
+A failure, a declined prompt or Ctrl+C before the proxy starts in step 5 brings v2 back. v3 is unreachable until then, so nothing is lost.
 
 **Rollback** (`manage.sh rollback-to-convex`): restore the `*.v2.bak` files and start v2. Anything written on v3 is lost. Device state repopulates within about an hour, but devices enrolled on v3 and admin changes made on v3 must be redone. Tell operators to avoid enrollments and admin changes until they confirm the upgrade.
 

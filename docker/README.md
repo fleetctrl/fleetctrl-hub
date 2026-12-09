@@ -40,6 +40,7 @@ TLS mode, generates the secrets, and starts everything. To install elsewhere, se
 | `update` | Backup, pull newer images (or offer to update pinned tags), restart; migrations run automatically |
 | `backup` | `pg_dump` of the `fleetctrl` database plus a copy of the bucket, into `backups/backup-<date>/` |
 | `restore` | Restores one of those backups (replaces the current data) |
+| `check-migration` | Exports a running v2 and reports what the upgrade would import; no downtime, changes nothing |
 | `migrate-from-convex` | Upgrades a v2 (Convex) installation to v3, see below |
 | `rollback-to-convex` | Returns to v2 after an upgrade; changes made on v3 are lost |
 | `cleanup-convex` | Removes the Convex container, volume, database and buckets once v3 is confirmed |
@@ -49,17 +50,31 @@ TLS mode, generates the secrets, and starts everything. To install elsewhere, se
 
 ```bash
 ./manage.sh self-update
+./manage.sh check-migration       # rehearsal on your data, v2 keeps running
 ./manage.sh migrate-from-convex
 ```
 
-1. Exports Convex with file storage (`npx convex export --include-file-storage`) while v2 is still running.
-2. Stops the hub and the proxy. Devices back off and retry.
-3. Saves `docker-compose.yml`, `Caddyfile` and `.env` as `*.v2.bak` and writes the v3 versions. Postgres keeps its
+To install a release candidate, run `export REPO_REF=v3.0.0-rc.1` first: it selects `manage.sh`, the compose file and
+the images of that release. (`FLEETCTRL_VERSION` selects only the images.)
+
+While v2 is still running, the upgrade:
+
+1. Checks free disk space (the upgrade needs about 3 times the size of the stored files) and reads `API_URL`,
+   `JWT_SECRET` and `ALLOW_REGISTRATION` from Convex. Devices are bound to those values, so they win over `.env`.
+2. Downloads the v3 files and images, and pins the v2 images by digest, so that a rollback starts exactly what runs now
+   even after `:latest` has moved to v3.
+
+Then, with downtime:
+
+3. Stops the hub and the proxy (devices back off and retry), and exports Convex with file storage.
+4. Saves `docker-compose.yml`, `Caddyfile` and `.env` as `*.v2.bak` and writes the v3 versions. Postgres keeps its
    existing volume and superuser (`POSTGRES_USER=convex`); v3 uses a new `fleetctrl` database next to Convex's.
-4. Creates and migrates the `fleetctrl` database, runs the importer with `--dry-run`, shows the report and asks before
-   importing. Conflicts that need a decision (for example two group assignments for the same release) are listed and
-   only resolved with your confirmation.
-5. Starts v3, runs smoke checks, waits for a device to check in, then stops Convex (its data stays for rollback).
+5. Creates and migrates the `fleetctrl` database, runs the importer with `--dry-run`, shows the report and asks before
+   importing. Conflicts that need a decision (for example two computers with the same key) are listed and only resolved
+   with your confirmation. The import reads every row and file back and compares it with the export.
+6. Starts v3, runs smoke checks, waits for a device to check in, then stops Convex (its data stays for rollback).
+
+If anything fails or you decline before v3 is reachable, v2 is started again automatically.
 
 Admins sign in again after the upgrade. Avoid enrolling devices and changing settings until you confirm the upgrade:
 `./manage.sh rollback-to-convex` restores the v2 files and data, and anything written on v3 is lost. When v3 works,
@@ -72,7 +87,7 @@ docker compose run --rm --no-deps --user root -v "$PWD/../convex/backups:/backup
   node import-convex.js --zip /backups/<export>.zip --dry-run
 ```
 
-`--files-only` copies the files to the bucket ahead of the cutover (they are immutable), so the import at cutover only
+`--check` audits the export without a target database. `--files-only` copies the files to the bucket ahead of the cutover (they are immutable), so the import at cutover only
 copies new ones.
 
 ## Configuration

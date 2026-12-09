@@ -21,6 +21,8 @@ jobs:
       API_IMAGE_NAME: fleetctrl-api
       # GHCR
       GHCR_REGISTRY: ghcr.io
+      # Installations follow :latest, so prereleases and builds of other branches only get their version tag.
+      IS_LATEST: ${{ github.event_name == 'release' && !github.event.release.prerelease || github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch }}
 
     steps:
       - name: Checkout repository
@@ -69,7 +71,7 @@ jobs:
           push: true
           tags: |
             ${{ env.GHCR_IMAGE }}:${{ env.FULL_VERSION }}
-            ${{ env.GHCR_IMAGE }}:latest
+            ${{ env.IS_LATEST == 'true' && format('{0}:latest', env.GHCR_IMAGE) || '' }}
           # optional improved tags/labels:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -86,7 +88,7 @@ jobs:
           push: true
           tags: |
             ${{ env.GHCR_API_IMAGE }}:${{ env.FULL_VERSION }}
-            ${{ env.GHCR_API_IMAGE }}:latest
+            ${{ env.IS_LATEST == 'true' && format('{0}:latest', env.GHCR_API_IMAGE) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
