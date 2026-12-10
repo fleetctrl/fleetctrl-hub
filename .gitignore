@@ -51,7 +51,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*.local
 .env
-docker/Caddyfile
+.env.*
+!.env.example
+!docker/Caddyfile
 docker/Caddyfile.*
 !docker/Caddyfile.standalone
 !docker/Caddyfile.proxy
@@ -74,3 +76,5 @@ next-env.d.ts
 .vibe
 .pi-lens
 .kilo
+# api bundle
+/dist
