@@ -2,7 +2,7 @@ import { bigint, index, pgTable, text } from "drizzle-orm/pg-core";
 import { createdAt, primaryId } from "@/server/db/columns";
 
 /**
- * Metadata for every object in the `fleetctrl-files` bucket (replaces Convex `_storage`).
+ * Metadata for every object in the `fleetctrl-files` bucket.
  * Features reference rows with `on delete restrict`, which is what lets the GC job find unreferenced files.
  */
 export const files = pgTable("files", {

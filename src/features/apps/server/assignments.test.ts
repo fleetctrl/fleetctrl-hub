@@ -22,7 +22,7 @@ describe("order of assigned releases", () => {
     test("follows the creation order of dynamic groups, however memberships are refreshed", async () => {
         const [computer] = await t.db.insert(computers).values({ name: "pc", os: "Windows 11" }).returning();
         const [app] = await t.db.insert(apps).values({ displayName: "App", publisher: "P", autoUpdate: false }).returning();
-        // IDs sort against creation order, like imported Convex IDs can.
+        // IDs sort against creation order, as existing client IDs can.
         const groups = ["z", "m", "a"];
         for (const [index, id] of groups.entries()) {
             const createdAt = new Date(1_700_000_000_000 + index * 1000);

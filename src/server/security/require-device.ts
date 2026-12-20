@@ -13,9 +13,8 @@ export type DeviceEnv = {
 
 /**
  * Authenticates device requests: DPoP proof (signature, htm/htu binding, replay), DPoP-bound
- * access token (cnf.jkt and ath), and a `device:<id>` subject. Ported from the `dpopAuth`
- * middleware in convex/http.ts with the same status codes and `{ error }` bodies. A database
- * failure is a 500, not a 401: the client answers a 401 by discarding its tokens.
+ * access token (cnf.jkt and ath), and a `device:<id>` subject.
+ * Database failures return 500 because clients discard their tokens on 401.
  */
 export function requireDevice(deps: { db: Database; tokens: TokenConfig }) {
     return createMiddleware<DeviceEnv>(async (c, next) => {

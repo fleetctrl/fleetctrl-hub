@@ -358,7 +358,7 @@ export async function removeDynamicGroup(db: Database, id: string) {
  * Group IDs a computer belongs to, for app assignment resolution. The order is part of the device
  * contract: the client installs the last release it is sent. Static groups come in the order the
  * computer was added, dynamic groups in the order they were created (every refresh rewrites their
- * memberships, so `added_at` says nothing; v2 evaluated the groups in creation order).
+ * memberships, so `added_at` says nothing).
  */
 export async function membershipsOfComputer(db: Database, computerId: string) {
     const [staticRows, dynamicRows] = await Promise.all([

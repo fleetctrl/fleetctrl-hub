@@ -2,7 +2,7 @@ import { boolean, index, pgTable, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "@/server/db/columns";
 
 // Better Auth core tables (matches `@better-auth/cli generate` for the pg drizzle adapter), plus the
-// `role` additional field carried over from the Convex component. Ids are text so imported users keep theirs.
+// additional `role` field. Text IDs preserve existing user and account references.
 
 export const user = pgTable("user", {
     id: text().primaryKey(),

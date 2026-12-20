@@ -23,7 +23,7 @@ import { requireDevice } from "@/server/security/require-device";
 /**
  * Device API: the contract of the deployed Windows client (paths, status codes, JSON shapes).
  * Order matters: public routes answer before the requireDevice middleware is reached, and every
- * other path, including unknown ones, needs a valid DPoP-bound access token (as in v2).
+ * other path, including unknown ones, needs a valid DPoP-bound access token.
  */
 function createDeviceApp(deps: AppDeps) {
     const device = new Hono();

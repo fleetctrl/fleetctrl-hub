@@ -7,7 +7,7 @@ const envSchema = z.object({
     PORT: z.coerce.number().int().positive().default(3001),
     TRUST_PROXY: z.stringbool().default(false),
     DATABASE_URL: z.string().min(1),
-    // Device API: DPoP proofs bind `htu` to API_URL + pathname, so this must stay identical to v2.
+    // Device API: DPoP proofs bind `htu` to API_URL + pathname, so preserve the configured public URL.
     API_URL: trimmedUrl.optional(),
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
     BETTER_AUTH_SECRET: z.string().min(1),

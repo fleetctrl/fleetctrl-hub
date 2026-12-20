@@ -7,7 +7,7 @@ let sequence = 0;
  * RFC 9562 UUIDv7: 48-bit millisecond timestamp, a 12-bit sequence, then random bits.
  * IDs from one process are strictly increasing (the sequence counts up within a millisecond), so
  * rows inserted in one transaction, which share `created_at = now()`, still sort in insert order.
- * Postgres 17 has no built-in generator, and imported rows keep their Convex IDs, so IDs are made in the app.
+ * Postgres 17 has no built-in UUIDv7 generator. Existing text IDs are preserved.
  */
 export function uuidv7(now = Date.now()): string {
     let timestamp = Math.max(now, lastTimestamp);

@@ -98,4 +98,3 @@ proxy in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
 
 See the [deployment guide](docker/README.md) for proxy settings, local builds, updates, backups and recovery.
 **Existing installations** must keep their original `API_URL`, `JWT_SECRET`, database and file volumes.
-This version requires PostgreSQL. It cannot import a v2 Convex deployment.

@@ -3,10 +3,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 
-// Generic data hooks with the same return shapes as the Convex hooks they replace, so
-// components and the virtual tables keep working unchanged.
-
-/** Like Convex `useQuery`: `undefined` while loading (or disabled), and throws if the first load fails. */
+/** Returns `undefined` while loading or disabled. Throws if the first load fails. */
 export function useApiQuery<T>(key: QueryKey, fetcher: () => Promise<T>, options: { enabled?: boolean } = {}): T | undefined {
     const query = useQuery({ queryKey: key, queryFn: fetcher, enabled: options.enabled ?? true });
     if (query.error && query.data === undefined) throw query.error;
@@ -27,7 +24,7 @@ export type PaginatedQueryResult<Item> = {
 };
 
 /**
- * Like Convex `usePaginatedQuery`. Pages are fetched with keyset cursors, so refetching
+ * Pages are fetched with keyset cursors, so refetching
  * (on focus or after a mutation) reloads every loaded page without gaps or duplicates.
  * Every page has `initialNumItems` rows.
  */
@@ -58,7 +55,7 @@ export function usePaginatedApiQuery<Item>(
                 ? "CanLoadMore"
                 : "Exhausted";
 
-    // Stable between renders, like Convex's `results`: tables key effects on it.
+    // Table effects depend on a stable result between renders.
     const results = useMemo(() => query.data?.pages.flatMap((page) => page.page) ?? EMPTY, [query.data]);
 
     return {
@@ -70,9 +67,7 @@ export function usePaginatedApiQuery<Item>(
 }
 
 /**
- * Like Convex `useMutation`: returns an async function. After a successful call every active
- * query refetches (inactive ones are marked stale and refetch on mount), which stands in for
- * Convex's reactive updates across features.
+ * Successful mutations refresh active queries across features. Inactive queries refetch on mount.
  */
 export function useApiMutation<Params extends unknown[], Result>(
     mutation: (...args: Params) => Promise<Result>,

@@ -7,7 +7,7 @@ import { storeJti } from "@/server/security/jti";
 import { DeviceAuthError, enroll, isEnrolled, recover, refreshTokensFor } from "./service";
 
 /**
- * Rejections keep the status and message of v2. Server failures (database down) become a 500:
+ * Rejections preserve the status and message expected by devices. Server failures (database down) become a 500:
  * the client answers a 401 by discarding its tokens and backing off for up to 15 minutes.
  */
 function rejected(c: Context, error: unknown, status: 400 | 401) {
@@ -17,7 +17,7 @@ function rejected(c: Context, error: unknown, status: 400 | 401) {
     throw error;
 }
 
-/** Public device routes (no access token yet). Ported from convex/http.ts with the same status codes. */
+/** Public device routes (no access token yet). */
 export function deviceAuthDeviceRoutes(deps: AppDeps) {
     const verifyProof = async (c: Context, dpopHeader: string) => {
         try {
@@ -92,7 +92,7 @@ export function deviceAuthDeviceRoutes(deps: AppDeps) {
                 return rejected(c, error, 400);
             }
         })
-        // Behavior change from v2: a deleted computer now gets 404 (v2 only checked the ID format).
+        // Deleted computers return 404 even if the ID is well formed.
         .get("/devices/:deviceId/is-enrolled", async (c) => {
             const deviceId = c.req.param("deviceId");
 

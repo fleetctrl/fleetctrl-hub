@@ -1,7 +1,7 @@
 import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-/** Same shape as a Convex `.paginate()` result, so dashboard components keep working unchanged. */
+/** Page returned to the dashboard with a cursor for the next request. */
 export type PaginationResult<T> = {
     page: T[];
     continueCursor: string;

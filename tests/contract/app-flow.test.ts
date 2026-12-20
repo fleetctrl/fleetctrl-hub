@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { TestDevice } from "@/server/testing/device";
 import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
-// In-process end to end: the admin API seeds data, the device API serves it in the v2 shapes.
+// In-process end to end: the admin API seeds data, the device API serves it in the expected client format.
 
 let server: TestServer;
 let cookie: string;

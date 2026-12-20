@@ -2,7 +2,7 @@ import type { Database } from "@/server/db/client";
 
 /**
  * In-process domain events. Handlers run synchronously inside the emitter's transaction, so an
- * event and its consequences commit or roll back together (Convex single-mutation semantics).
+ * event and its consequences commit or roll back together.
  * Lets a lower feature notify a higher one without importing it.
  */
 export interface DomainEvents {

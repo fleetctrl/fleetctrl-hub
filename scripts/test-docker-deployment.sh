@@ -152,7 +152,7 @@ print_success_summary() {
   printf '  %s %s Admin API requires a session and serves data\n' "${GREEN}" "${STEP_ADMIN_API}${RESET}"
   printf '  %s %s File upload streams to RustFS with a server-side hash\n' "${GREEN}" "${STEP_UPLOAD}${RESET}"
   printf '  %s %s Presence stream (SSE) delivers events\n' "${GREEN}" "${STEP_PRESENCE}${RESET}"
-  printf '  %s %s Device API answers with the v2 contract\n' "${GREEN}" "${STEP_DEVICE_API}${RESET}"
+  printf '  %s %s Device API matches the Windows client contract\n' "${GREEN}" "${STEP_DEVICE_API}${RESET}"
   printf '\n'
 }
 

@@ -6,8 +6,6 @@ import { inventorySchema } from "../contract";
 import { computers } from "./schema";
 import { listComputersPaginated, recordPresence, updateInventory } from "./service";
 
-// Port of tests/computers.test.ts (convex-test) to Postgres.
-
 const hardware = {
     cpu_name: "Test CPU", cpu_cores: 4, cpu_logical_processors: 8,
     ram_bytes: 16 * 1024 ** 3, system_drive: "D:",
