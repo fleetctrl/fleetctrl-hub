@@ -72,6 +72,9 @@ Other commands:
 FleetCtrl runs the dashboard, Hono API and background jobs in one Node.js process. Compose also starts
 PostgreSQL and RustFS on the private network. Only the application's HTTP port is published.
 
+From a Git checkout, use the [local build instructions](docker/README.md#building-locally)
+to run the code on your branch.
+
 For a **new installation**, download the two files from the same release as your image or use the files from the default branch below.
 
 ```bash

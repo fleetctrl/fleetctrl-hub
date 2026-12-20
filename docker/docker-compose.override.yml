@@ -1,0 +1,7 @@
+# A source checkout should run its own code, even when the registry's latest release is older.
+services:
+  fleetctrl:
+    extends:
+      file: docker-compose.build.yml
+      service: fleetctrl
+    pull_policy: build
