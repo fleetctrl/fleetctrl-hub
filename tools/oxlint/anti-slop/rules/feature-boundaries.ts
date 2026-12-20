@@ -7,11 +7,10 @@ import type { ESTree } from "@oxlint/plugins";
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const FEATURE_PATH = /^src\/features\/([^/]+)(?:\/(.*))?$/u;
 
-/** Sanctioned exceptions: the schema aggregator, drizzle-kit, the one-off importer and tests. */
+/** Sanctioned exceptions: the schema aggregator, drizzle-kit and tests. */
 const EXEMPT_FILES = [
 	/^src\/server\/db\/schema\.ts$/u,
 	/^drizzle\.config\.ts$/u,
-	/^scripts\/import-convex\//u,
 	/^tests\//u,
 	/^src\/server\/testing\//u,
 ];

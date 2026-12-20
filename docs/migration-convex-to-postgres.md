@@ -1,6 +1,7 @@
 # Migration plan: Convex → Postgres + RustFS + Hono
 
-Status: implemented on `feat/postgres-migration` (phases 0–5; see "Implementation status") · Target release: v3.0.0
+This document records the original migration design. The one-time importer, rollback commands and
+cutover scripts have been retired. For current instructions see the [deployment guide](../docker/README.md).
 
 This plan moves the Hub off Convex to:
 
@@ -11,13 +12,6 @@ This plan moves the Hub off Convex to:
 Next.js stays, but becomes a UI-only app that calls the Hono API. The code is organized by **feature ownership** (§3): every feature owns its tables, logic, routes and UI in one folder.
 
 ## Implementation status
-
-Phases 0–5 are implemented. Phase 6 (deleting `convex/` and the Convex dependencies) waits for the rollback window,
-as planned. Still to do before the cutover:
-
-- Publish a prerelease of the unified `fleetctrl-hub` image and test the upgrade without moving `:latest`.
-- Run `migrate-convex.sh check-migration` on the production installation: it audits the real data without downtime.
-- A real Go client end to end against compose v3 (enroll → assigned → download → state → self-update).
 
 Rehearsed on 2026-12-09 with a v2.7.0 installation made by its own `manage.sh setup` (published images, 204 computers,
 14 apps, 1952 install states, 10 MB of files): `check-migration`, an upgrade declined before the import (v2 came back by
@@ -151,7 +145,6 @@ src/
     security/                        # dpop.ts, jwt.ts, encoding.ts, jti store, requireDevice middleware
   components/ui/, lib/, hooks/       # shared UI kernel (shadcn, virtual-table, generic api hooks)
 drizzle/                             # generated SQL migrations (committed)
-scripts/import-convex/               # one-off importer (sanctioned exception to ownership)
 tests/contract/                      # device API contract suite (cross-cutting)
 ```
 
@@ -351,55 +344,6 @@ Scope: only the online/offline status, which comes from `last_connection`. Going
 - `src/lib/env.js`: drop `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `CONVEX_URL` and `CONVEX_SITE_INTERNAL_URL`.
 - Local dev: `next.config.mjs` rewrites `/api/:path*` and `/auth/:path*` to the local API (e.g. `:3001`), so the browser stays same-origin as it is in production.
 
-## 10. Data migration (importer)
-
-**Input**: the zip that `manage.sh backup` already produces (`npx convex export --include-file-storage`). It holds the app tables, the `_storage` metadata and files, and the Better Auth component tables.
-
-`scripts/import-convex/index.ts --zip <path> [--check | --dry-run | --files-only]` is the one tool allowed to write every feature's tables:
-
-1. **Preflight**: the target database is empty (refuse otherwise), migrations are applied, and the bucket exists.
-2. **Stream** JSONL per table (`yauzl`, random access, so multi-GB exports never load into memory).
-3. **Audit and report.** Convex enforces no foreign keys, so expect dirty data:
-   - Orphans (child rows whose parent is missing) are dropped and listed.
-   - Duplicates against the new unique constraints: installs per `(computer, app)` keep the newest `status_updated_at`; multiple active client updates keep the newest; duplicate group assignments keep what v2 applied. Duplicate `jkt`, token hashes and user emails are reported for a manual decision.
-   - Dynamic memberships are computed and compared with v2's `dynamic_group_members`; differences are listed, because they change which apps a computer gets.
-   - `--dry-run` stops here and prints the report. `--check` does the same without a target database.
-4. **Files**: `PutObject` each `_storage` entry to `files/<convexStorageId>`, check size and SHA-256 (Convex stores base64 SHA-256), and insert `files` rows.
-5. **Rows**: insert in FK order inside one transaction, in batches of about 1000. `_creationTime` becomes `created_at`; ms numbers become `timestamptz`.
-6. **Auth**: import `user` and `account`. Credential password hashes are Better Auth's own scrypt format and work with any adapter. Skip `session`, `verification` and `jwks`; admins sign in again.
-7. **Refresh tokens**: import tokens that are `ACTIVE` and unexpired, and `REVOKED` tokens still inside their grace window. Drop the rest.
-8. **Dynamic membership**: not imported. It is recomputed through the `groups` public API after import, which is authoritative.
-9. **Verify**: every row is read back inside the transaction and compared field by field, and every object is read back and checked against its size and SHA-256. A difference rolls the import back. Write a JSON report next to the zip.
-
-Re-running means dropping the database and starting again; the importer never merges.
-
-Optimization if file copy dominates downtime: files are immutable, so pre-copy objects from an earlier export while v2 is still running, and copy only the new ones at cutover.
-
-## 11. Deployment and cutover
-
-### Compose v3
-
-- Keep `postgres` and `rustfs` with their existing volumes. Leave `convex_self_hosted` untouched for rollback.
-- Publish one `ghcr.io/fleetctrl/fleetctrl-hub` image. The `fleetctrl` service runs migrations, initializes the bucket and serves the API and UI on port 3000.
-- Keep TLS at an external reverse proxy. See the [deployment guide](../docker/README.md) for configuration, upgrades and recovery. Preserve the existing public URL and signing keys.
-
-### Operator runbook: `migrate-convex.sh migrate-from-convex`
-
-`migrate-convex.sh check-migration` is the rehearsal: it exports the running v2 and audits the export, without downtime.
-
-1. While v2 runs: check that it is healthy and that there is enough disk space, read `API_URL`, `JWT_SECRET` and `ALLOW_REGISTRATION` from the Convex deployment (they can differ from `.env`, and devices are bound to them), download the v3 files and images, and pin the v2 images by digest. v2 and v3 publish the hub under the same name, so without the pin a rollback could start the v3 hub.
-2. Stop `hub` and `proxy`, then export Convex with files, so no write is missed. Devices back off and retry (`waitForServerOnline` in the client transport).
-3. Save `docker-compose.yml` and `.env` as `*.v2.bak`, write the v3 versions, and add the new env vars.
-4. Start `postgres` and `rustfs`, then run the migrator from the FleetCtrl image. Run the importer with `--dry-run`, show the report, ask for confirmation, then run the real import.
-5. Start `fleetctrl` and switch the external proxy, then run smoke checks: `/api/health`, `/api/client/version`, the sign-in page, and a DPoP-signed request from a test device.
-6. Stop `convex` and `convex-dashboard`, keeping their volumes.
-
-A failure, a declined prompt or Ctrl+C before step 5 brings v2 back. v3 is unreachable until then, so nothing is lost.
-
-**Rollback** (`migrate-convex.sh rollback-to-convex`): restore the `*.v2.bak` files and start v2. Anything written on v3 is lost. Device state repopulates within about an hour, but devices enrolled on v3 and admin changes made on v3 must be redone. Tell operators to avoid enrollments and admin changes until they confirm the upgrade.
-
-**Later** (`migrate-convex.sh cleanup-convex`): remove the Convex volumes, the `convex_self_hosted` database and the `convex-*` buckets.
-
 ## 12. Phases
 
 Build the kernel and features' `server/` code on `main` incrementally: it ships inert, since v2 images don't run it. Do the UI moves, the frontend switch and the ops work (phases 4–5) on one integration branch. Land in-flight Convex work (e.g. `feat/error-details`) before Phase 2, and freeze new Convex features from Phase 4 on; anything else gets ported twice.
@@ -411,7 +355,7 @@ Build the kernel and features' `server/` code on `main` incrementally: it ships 
 | 2. Device API | M | Server side, feature by feature: `device-auth`, `computers` (heartbeat, sync, `recordPresence` + NOTIFY), `groups` (rule engine, `computer.ruleFieldsChanged` handler, cron), `tasks`, `files` (stream), `apps` (assigned, downloads, install state), `client-updates` (version, download, header middleware) | The contract suite passes against v3; `tests/computers.test.ts` and `tests/reinstall.test.ts`, ported into `computers` and `apps`, pass; a real Go client enrolls, syncs, installs a win32 app and self-updates against the local stack |
 | 3. Auth | S | `auth` feature: Better Auth at `/auth`, registration hook, `requireSession`; auth client and `proxy.ts` | Sign-up, sign-in, sign-out and password change work |
 | 4. Admin API + UI | L | Feature by feature (rename-only move first, then the switch): `device-auth` (keys) → `computers` (+ realtime presence) → `groups` → `files` + `apps` → `client-updates` → `tasks` → `dashboard` → `auth` (account). Each feature gets its admin router, contract, UI hooks, swapped components and tests. | No Convex imports left in `src/`; `src/modules/` is gone; status changes appear in an open dashboard within about 1 s of a heartbeat |
-| 5. Importer + ops | M | Importer with dry-run report; `migrate-convex.sh` upgrade, rollback and cleanup; compose v3 (production, smoke, dev); unified Dockerfile; CI; README and docs | Docker smoke test passes on v3; full migrate + rollback rehearsal on a production-sized dataset, with downtime measured |
+| 5. Importer + ops | M | Importer with dry-run report; legacy upgrade, rollback and cleanup; compose v3 (production, smoke, dev); unified Dockerfile; CI; README and docs | Docker smoke test passes on v3; full migrate + rollback rehearsal on a production-sized dataset, with downtime measured |
 | 6. Release + cleanup | S | Ship v3.0.0 with upgrade notes. After the rollback window, delete `convex/`, the Convex deps (`convex`, `@convex-dev/*`, `convex-helpers`, `convex-test`), `Dockerfile.convex-migration` and `docker/migration/` | No Convex references in the repo |
 
 ## 13. Testing

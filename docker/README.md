@@ -99,29 +99,6 @@ docker compose up -d --wait
 
 Verify login, device check-ins and a file download before switching traffic.
 
-## Upgrading from v2 (Convex)
-
-Keep your existing v2 files and start with v2 running. Prepare an external reverse proxy for the existing
-public URL. v3 serves HTTP on port 3000 by default. Set `PORT` in the old `.env` to choose another host port.
-Plan to switch the proxy when v2 stops. Keep enough free space for about three times the stored file size.
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/migrate-convex.sh
-bash migrate-convex.sh check-migration
-bash migrate-convex.sh migrate-from-convex
-```
-
-The check exports and audits data while v2 runs. The upgrade pins v2 images, stops the old UI and proxy,
-exports again, saves the old Compose file and environment as `*.v2.bak`, then creates the `fleetctrl`
-database next to `convex_self_hosted`. Review the dry run before approving the import. The importer keeps
-device IDs and credentials. The script starts FleetCtrl and checks local endpoints. Verify the public
-endpoint and device check-ins yourself. Admins must sign in again.
-
-Before the new app starts, a failed import triggers automatic rollback. After startup, avoid new enrollments
-and edits until verified. To roll back, run `bash migrate-convex.sh rollback-to-convex` and restore the old
-proxy routing. Changes made on v3 will be lost. Once satisfied, `bash migrate-convex.sh cleanup-convex`
-permanently removes Convex data and ends the rollback window.
-
 ## Building locally
 
 From the repository's `docker/` directory, configure `.env` as above and run

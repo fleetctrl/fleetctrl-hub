@@ -60,7 +60,7 @@ describe("dashboard authentication", () => {
     });
 
     test("credential rows imported from Convex sign in unchanged", async () => {
-        // The importer copies user and account rows as they are; the hash format is Better Auth's own.
+        // Existing v2 accounts use Better Auth's password hash format.
         const now = new Date();
         await server.db.insert(user).values({ id: "jd70by5svbyw1r7ntz54szcres8cj517", name: "admin3", email: "admin3@fleet.test", createdAt: now, updatedAt: now });
         await server.db.insert(account).values({

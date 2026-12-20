@@ -34,7 +34,7 @@ Rules:
 7. Composition happens only in `src/server/app.ts`: routers, `requireSession`/`requireDevice`, event handlers, jobs.
 
 Rules 3 and 4 (and the kernel's independence) are enforced by `anti-slop/feature-boundaries` in `pnpm lint`.
-`src/server/db/schema.ts`, `drizzle.config.ts`, `scripts/import-convex/` and tests are the sanctioned exceptions.
+`src/server/db/schema.ts`, `drizzle.config.ts` and tests are the sanctioned exceptions.
 
 ## Device API contract
 
