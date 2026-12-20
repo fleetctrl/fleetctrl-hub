@@ -51,6 +51,7 @@
     "date-fns": "^4.1.0",
     "dotenv": "^17.4.0",
     "drizzle-orm": "0.45.4",
+    "geist": "^1.10.0",
     "hono": "^4.12.10",
     "jose": "^6.2.2",
     "lucide-react": "^0.511.0",

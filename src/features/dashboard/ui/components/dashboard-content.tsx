@@ -1,6 +1,7 @@
 "use client";
 
-import type { ComponentType, SVGProps } from "react";
+import { useMemo } from "react";
+
 import Link from "next/link";
 import {
   type ColumnDef,
@@ -8,34 +9,43 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import {
-  ActivityIcon,
-  AppWindowIcon,
-  CheckCircle2Icon,
-  KeyRoundIcon,
-  MonitorIcon,
-  RefreshCwIcon,
-  UsersIcon,
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Boxes,
+  KeyRound,
+  Monitor,
+  Plus,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 
 import { useApps } from "@/features/apps/ui";
 import { useClientUpdates } from "@/features/client-updates/ui";
-import { useComputers, useComputerStatus, useOnlineCount, type ComputerListItem } from "@/features/computers/ui";
+import {
+  useComputers,
+  useComputerStatus,
+  useOnlineCount,
+  usePushedConnections,
+  type ComputerListItem,
+} from "@/features/computers/ui";
 import { useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
+import { PageHeading } from "@/components/page-heading";
 import { VirtualTable } from "@/components/virtual-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
+
 import { Skeleton } from "@/components/ui/skeleton";
 import { relativeTime } from "@/lib/utils";
 
 type MetricProps = {
   title: string;
-  value: string;
+  value: number;
   detail: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  progress?: number;
+  icon: LucideIcon;
+  href: string;
+  color: string;
 };
 
 type ComputerRow = ComputerListItem;
@@ -43,17 +53,23 @@ type ComputerRow = ComputerListItem;
 const recentComputerColumns: ColumnDef<ComputerRow>[] = [
   {
     accessorKey: "name",
-    header: "Name",
-    size: 250,
+    header: "Computer",
+    size: 192,
     cell: ({ row }) => (
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">
-          {row.original.name ?? row.original.rustdeskId ?? "Unnamed"}
-        </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {row.original.loginUser ?? row.original.os ?? "No user"}
-        </span>
-      </div>
+      <Link
+        href={`/computers/${row.original.id}`}
+        className="flex min-w-0 items-center gap-3 hover:text-primary"
+      >
+        <Monitor className="size-[18px] shrink-0 text-muted-foreground" />
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">
+            {row.original.name ?? row.original.rustdeskId ?? "Unnamed"}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {row.original.loginUser ?? row.original.os ?? "No user"}
+          </span>
+        </div>
+      </Link>
     ),
   },
   {
@@ -65,12 +81,16 @@ const recentComputerColumns: ColumnDef<ComputerRow>[] = [
   {
     id: "status",
     header: "Status",
-    size: 110,
+    size: 95,
     cell: function StatusCell({ row }) {
-      const { isOnline: online } = useComputerStatus(row.original.id, row.original.lastConnection);
+      const { isOnline: online } = useComputerStatus(
+        row.original.id,
+        row.original.lastConnection,
+      );
 
       return (
         <Badge variant={online ? "success" : "outline"}>
+          <span className="size-1.5 rounded-full bg-current" />
           {online ? "Online" : "Offline"}
         </Badge>
       );
@@ -79,9 +99,12 @@ const recentComputerColumns: ColumnDef<ComputerRow>[] = [
   {
     accessorKey: "lastConnection",
     header: () => <div className="text-right">Last seen</div>,
-    size: 80,
+    size: 110,
     cell: function LastSeenCell({ row }) {
-      const { lastConnection } = useComputerStatus(row.original.id, row.original.lastConnection);
+      const { lastConnection } = useComputerStatus(
+        row.original.id,
+        row.original.lastConnection,
+      );
       return (
         <div className="text-right text-muted-foreground">
           {lastConnection ? relativeTime(lastConnection) : "Never"}
@@ -108,76 +131,142 @@ function RecentComputersTable({ computers }: { computers: ComputerRow[] }) {
       isLoadingMore={false}
       hasMore={false}
       onLoadMore={() => {}}
-      height="19.5rem"
-      className="rounded-none border-0"
+      height="19.375rem"
+      estimateRowHeight={62}
+      className="rounded-none border-0 shadow-none [&_td]:h-[62px] [&_td:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5 [&_th]:text-xs"
     />
   );
 }
 
-function Section({
+function Metric({
   title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+  value,
+  detail,
+  icon: Icon,
+  href,
+  color,
+}: MetricProps) {
   return (
-    <section className="flex min-w-0 flex-col overflow-hidden rounded-sm border bg-card">
-      <div className="flex flex-col gap-0.5 border-b px-4 py-3">
-        <h2 className="text-sm font-medium">{title}</h2>
-        {description ? (
-          <p className="text-xs text-muted-foreground">{description}</p>
-        ) : null}
+    <Link
+      href={href}
+      className="group min-w-0 rounded-2xl border bg-card p-4 shadow-xs transition-shadow hover:shadow-md sm:p-5"
+    >
+      <div className="flex items-center justify-between">
+        <span className={`grid size-9 place-items-center rounded-lg ${color}`}>
+          <Icon className="size-[19px]" />
+        </span>
+        <ArrowUpRight className="size-4 text-muted-foreground group-hover:text-primary" />
       </div>
-      {children}
-    </section>
+      <h2 className="mt-4 text-sm font-medium">{title}</h2>
+      <p className="mt-1 text-3xl font-semibold tracking-tight">
+        {value.toLocaleString()}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{detail}</p>
+    </Link>
   );
 }
 
-function Metric({ title, value, detail, icon: Icon, progress }: MetricProps) {
+function FleetHealth({
+  online,
+  total,
+  version,
+  outdated,
+}: {
+  online: number;
+  total: number;
+  version?: string;
+  outdated: number;
+}) {
+  const percentage = total ? Math.round((100 * online) / total) : 0;
   return (
-    <div className="flex min-w-0 flex-col p-4">
-      <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Icon className="size-4" aria-hidden="true" />
-        {title}
-      </span>
-      <span className="mt-2 truncate text-2xl font-semibold">{value}</span>
-      <span className="mt-1 text-sm text-muted-foreground">{detail}</span>
-      {typeof progress === "number" ? (
-        <Progress className="mt-3" value={progress} />
-      ) : null}
-    </div>
+    <section className="relative flex flex-col overflow-hidden rounded-2xl border border-[#303238] bg-[#191b21] p-6 text-white shadow-xs">
+      <div className="pointer-events-none absolute inset-0 bg-[url(/isometric-grid.svg)] opacity-60 [mask-image:linear-gradient(black,transparent_80%)]" />
+      <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+        <Activity className="size-5 text-chart-1" /> Fleet health
+      </h2>
+      <div className="relative mx-auto my-5 grid size-44 place-items-center">
+        <svg
+          viewBox="0 0 180 180"
+          className="absolute inset-0 -rotate-90"
+          aria-hidden="true"
+        >
+          <circle
+            cx="90"
+            cy="90"
+            r="79"
+            fill="none"
+            stroke="#363841"
+            strokeWidth="14"
+          />
+          <circle
+            cx="90"
+            cy="90"
+            r="79"
+            fill="none"
+            stroke="var(--chart-1)"
+            strokeWidth="14"
+            pathLength="100"
+            strokeDasharray={`${percentage} 100`}
+          />
+          <circle
+            cx="90"
+            cy="90"
+            r="79"
+            fill="none"
+            stroke="#191b21"
+            strokeWidth="16"
+            pathLength="200"
+            strokeDasharray="1 3"
+          />
+        </svg>
+        <div className="text-center">
+          <p className="text-4xl font-semibold tracking-tight">
+            {total ? `${percentage}%` : "—"}
+          </p>
+          <p className="mt-1 text-sm text-zinc-300">Online</p>
+        </div>
+      </div>
+      <div className="mb-5 flex justify-center gap-6 text-sm text-zinc-300">
+        <span className="flex items-center gap-2">
+          <span className="size-2 rounded-full bg-chart-1" />
+          Online <strong className="text-white">{online}</strong>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="size-2 rounded-full bg-zinc-500" />
+          Offline <strong className="text-white">{total - online}</strong>
+        </span>
+      </div>
+      <Link
+        href="/client"
+        className="mt-auto grid gap-3 border-t border-white/15 pt-5 text-sm text-zinc-300 hover:text-white"
+      >
+        <span className="flex justify-between gap-2">
+          Active client
+          <span className="truncate font-medium text-white">
+            {version ?? "Not selected"}
+          </span>
+        </span>
+        <span className="flex justify-between gap-2">
+          Updates needed
+          <span className="font-medium text-white">
+            {version ? outdated : "—"}
+          </span>
+        </span>
+      </Link>
+    </section>
   );
 }
 
 function DashboardSkeleton() {
   return (
-    <div className="flex w-full flex-col gap-6 pb-10">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-7 w-40" />
-          <Skeleton className="h-4 w-72 max-w-full" />
-        </div>
-        <div className="flex gap-2">
-          <Skeleton className="h-9 w-24" />
-          <Skeleton className="h-9 w-24" />
-        </div>
-      </div>
-      <div className="grid divide-y overflow-hidden rounded-sm border bg-card sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="flex min-h-32 flex-col gap-4 p-4">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-8 w-16" />
-            <Skeleton className="mt-auto h-2 w-full" />
-          </div>
+    <div className="@container grid w-full gap-6" aria-busy="true">
+      <Skeleton className="h-16 w-60 bg-secondary" />
+      <div className="grid grid-cols-2 gap-4 @3xl:grid-cols-4">
+        {[1, 2, 3, 4].map((key) => (
+          <Skeleton key={key} className="h-48 rounded-2xl bg-secondary" />
         ))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
-        <Skeleton className="h-72 w-full" />
-        <Skeleton className="h-72 w-full" />
-      </div>
+      <Skeleton className="h-96 rounded-2xl bg-secondary" />
     </div>
   );
 }
@@ -189,7 +278,14 @@ export function DashboardContent() {
   const dynamicGroups = useDynamicGroups();
   const clientUpdates = useClientUpdates();
   const enrollmentTokens = useEnrollmentTokens();
+  const pushed = usePushedConnections();
   const onlineComputers = useOnlineCount(computers ?? []);
+
+  const recentComputers = useMemo(() => {
+    const lastSeen = (computer: ComputerRow) =>
+      Math.max(computer.lastConnection ?? 0, pushed.get(computer.id) ?? 0);
+    return [...(computers ?? [])].sort((a, b) => lastSeen(b) - lastSeen(a));
+  }, [computers, pushed]);
 
   const isLoading = [
     computers,
@@ -212,11 +308,6 @@ export function DashboardContent() {
   const enrollmentTokenRows = enrollmentTokens ?? [];
 
   const totalComputers = computerRows.length;
-  const onlinePercentage =
-    totalComputers > 0
-      ? Math.round((onlineComputers / totalComputers) * 100)
-      : 0;
-
   const totalGroups = staticGroupRows.length + dynamicGroupRows.length;
   const totalInstalls = appRows.reduce(
     (total, app) => total + (app.installedCount ?? 0),
@@ -227,139 +318,99 @@ export function DashboardContent() {
   );
   const outdatedComputers = activeClientUpdate
     ? computerRows.filter(
-      (computer) => computer.clientVersion !== activeClientUpdate.version,
-    ).length
+        (computer) => computer.clientVersion !== activeClientUpdate.version,
+      ).length
     : 0;
   const activeEnrollmentTokens = enrollmentTokenRows.filter((token) => {
     const hasUses = token.remainingUses === -1 || token.remainingUses > 0;
     const isExpired = token.expiresAt ? token.expiresAt < Date.now() : false;
     return !token.disabled && hasUses && !isExpired;
   }).length;
-  const recentComputers = [...computerRows]
-    .sort((a, b) => (b.lastConnection ?? 0) - (a.lastConnection ?? 0));
-
   return (
-    <div className="flex w-full flex-col gap-6 pb-10">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">
-            Live fleet status across computers, apps, groups, and client updates.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild>
-            <Link href="/computers">
-              <MonitorIcon data-icon="inline-start" />
-              Computers
-            </Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href="/groups">
-              <UsersIcon data-icon="inline-start" />
-              Groups
-            </Link>
-          </Button>
-          {/* <Button asChild>
-            <Link href="/apps/create">
-              <AppWindowIcon data-icon="inline-start" />
-              Create app
-            </Link>
-          </Button> */}
-        </div>
-      </div>
+    <div className="@container flex w-full flex-col gap-6 pb-10">
+      <PageHeading
+        title="Fleet overview"
+        description="Monitor your computers, apps, and client updates."
+      >
+        <Button asChild>
+          <Link href="/apps/create">
+            <Plus />
+            Create app
+          </Link>
+        </Button>
+      </PageHeading>
 
-      <div className="grid divide-y overflow-hidden rounded-sm border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-5 @3xl:grid-cols-4">
         <Metric
           title="Computers"
-          value={totalComputers.toString()}
+          value={totalComputers}
           detail={`${onlineComputers} online now`}
-          icon={MonitorIcon}
+          icon={Monitor}
+          href="/computers"
+          color="bg-accent text-accent-foreground"
         />
         <Metric
           title="App installs"
-          value={totalInstalls.toString()}
-          detail={`${appRows.length} apps managed`}
-          icon={AppWindowIcon}
+          value={totalInstalls}
+          detail={`${appRows.length} ${appRows.length === 1 ? "app" : "apps"} managed`}
+          icon={Boxes}
+          href="/apps"
+          color="bg-chart-2/12 text-blue-700 dark:text-blue-300"
         />
         <Metric
           title="Groups"
-          value={totalGroups.toString()}
+          value={totalGroups}
           detail={`${staticGroupRows.length} static, ${dynamicGroupRows.length} dynamic`}
-          icon={UsersIcon}
+          icon={Users}
+          href="/groups"
+          color="bg-chart-5/15 text-violet-700 dark:text-violet-300"
         />
         <Metric
-          title="Enrollment keys"
-          value={activeEnrollmentTokens.toString()}
-          detail={`${enrollmentTokenRows.length} total keys`}
-          icon={KeyRoundIcon}
+          title="Active keys"
+          value={activeEnrollmentTokens}
+          detail={`${enrollmentTokenRows.length} enrollment ${enrollmentTokenRows.length === 1 ? "key" : "keys"}`}
+          icon={KeyRound}
+          href="/keys"
+          color="bg-success/10 text-success"
         />
       </div>
-
-      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
-        <Section
-          title="Fleet Health"
-          description="Current device reachability and client rollout."
-        >
-          <div className="flex flex-col gap-5 p-4">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">Online coverage</span>
-                <Badge variant="secondary">{onlinePercentage}%</Badge>
-              </div>
-              <Progress value={onlinePercentage} />
-            </div>
-            <Separator />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <CheckCircle2Icon
-                    className="size-4 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  Active client
-                </div>
-                <span className="truncate text-sm text-muted-foreground">
-                  {activeClientUpdate?.version ?? "Not selected"}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <RefreshCwIcon
-                    className="size-4 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  Updates needed
-                </div>
-                <span className="text-sm text-muted-foreground">
-                  {activeClientUpdate
-                    ? `${outdatedComputers} computers`
-                    : "No active version"}
-                </span>
-              </div>
-            </div>
-            <Separator />
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <ActivityIcon
-                  className="size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span className="text-sm font-medium">Managed surface</span>
-              </div>
-              <span className="text-sm text-muted-foreground">
-                {totalGroups} groups / {appRows.length} apps
-              </span>
-            </div>
+      <div className="grid gap-5 @min-[840px]:grid-cols-[minmax(310px,1fr)_2fr]">
+        <FleetHealth
+          online={onlineComputers}
+          total={totalComputers}
+          version={activeClientUpdate?.version}
+          outdated={outdatedComputers}
+        />
+        <section className="min-w-0 overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <div className="flex items-center justify-between gap-2 px-5 py-5">
+            <h2 className="text-lg font-semibold tracking-tight">
+              Recent computers
+            </h2>
+            <Link
+              href="/computers"
+              className="flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary hover:underline"
+            >
+              View all <ArrowRight className="size-4" />
+            </Link>
           </div>
-        </Section>
-
-        <Section
-          title="Recent Computers"
-          description="Devices ordered by their latest client contact."
-        >
-          <RecentComputersTable computers={recentComputers} />
-        </Section>
+          {totalComputers ? (
+            <RecentComputersTable computers={recentComputers} />
+          ) : (
+            <div className="flex h-80 flex-col items-center justify-center gap-3 px-5 text-center">
+              <Monitor className="size-9 text-muted-foreground" />
+              <h3 className="font-semibold">No computers enrolled</h3>
+              <p className="text-sm text-muted-foreground">
+                Use an enrollment key to connect your first computer.
+              </p>
+              <Button asChild variant="outline">
+                <Link href="/keys">
+                  <KeyRound />
+                  Enrollment keys
+                </Link>
+              </Button>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

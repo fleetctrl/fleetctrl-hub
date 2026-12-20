@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
+
 import { useMemo, useState } from "react";
 import {
   getCoreRowModel,
@@ -135,22 +137,20 @@ export function ClientUpdatesTable() {
 
   return (
     <div className="flex w-full flex-col gap-4 pb-10">
-      <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">FleetCtrl Client Updates</h2>
-          <p className="text-sm text-muted-foreground flex flex-col">
-            <span>
-              Manage client versions for automatic updates on enrolled
-              computers.
-            </span>
+      <PageHeading
+        title="Client versions"
+        description={
+          <>
+            Manage automatic updates for enrolled computers.
             {activeVersion && (
-              <span className="font-medium text-green-600">
-                Active: {activeVersion.version}
+              <span className="block font-medium text-success">
+                Active version: {activeVersion.version}
               </span>
             )}
-          </p>
-        </div>
-        <div className="flex gap-2">
+          </>
+        }
+      >
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" asChild>
             <a
               href="https://github.com/fleetctrl/fleetctrl-client/releases"
@@ -229,7 +229,7 @@ export function ClientUpdatesTable() {
             </DialogContent>
           </Dialog>
         </div>
-      </div>
+      </PageHeading>
 
       <p className="rounded-sm border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground">
         Clients report their version via{" "}

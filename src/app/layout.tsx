@@ -1,3 +1,4 @@
+import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
 import { ThemeProvider } from "next-themes";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
@@ -10,9 +11,9 @@ const defaultUrl = process.env.SITE_URL ?? "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
   title: "FleetCtrl",
-  description: "Computer management for windows",
+  description: "Computer management for Windows",
   icons: {
-    icon: "/favicon.png",
+    icon: "/fleetctrl.svg",
   },
 };
 
@@ -22,7 +23,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className={GeistSans.variable} lang="en" suppressHydrationWarning>
       <body>
         <QueryProvider>
           <NuqsAdapter>

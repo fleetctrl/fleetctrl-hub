@@ -1,4 +1,6 @@
 "use client";
+
+import { PageHeading } from "@/components/page-heading";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -109,17 +111,12 @@ export default function KeyCreateDialog() {
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger asChild>
-          <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Enrollment keys</h2>
-              <p className="text-sm text-muted-foreground">
-                Create enrollment keys.
-              </p>
-            </div>
-            <Button variant={"default"}>Create Enrollment Key</Button>
-          </div>
-        </DialogTrigger>
+        <PageHeading title="Enrollment keys" description="Create and manage keys for enrolling computers.">
+          <DialogTrigger asChild>
+            <Button>Create enrollment key</Button>
+          </DialogTrigger>
+        </PageHeading>
+
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create Enrollment Key</DialogTitle>

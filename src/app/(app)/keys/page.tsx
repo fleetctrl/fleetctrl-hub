@@ -14,7 +14,7 @@ export default async function Keys() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbPage>Keys</BreadcrumbPage>
+              <BreadcrumbPage>Enrollment keys</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>

@@ -17,7 +17,7 @@ export default async function ProtectedLayout({
   // proxy.ts redirects requests without a session cookie to /sign-in; the API enforces the real check.
   const cookieStore = await cookies();
   const defaultOpen =
-    cookieStore.get("sidebar_state")?.value === "true" || true; // Default to open if cookie is not set
+    cookieStore.get("sidebar_state")?.value !== "false";
 
   return (
     <ComputerPresenceProvider>

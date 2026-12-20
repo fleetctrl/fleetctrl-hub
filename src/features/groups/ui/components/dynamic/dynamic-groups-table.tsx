@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
+
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   type ColumnDef,
@@ -278,15 +280,8 @@ export function DynamicGroupsTable() {
         open={isDialogOpen}
         onOpenChange={(open) => !open && closeDialog()}
       >
-        <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">Dynamic Computer Groups</h2>
-            <p className="text-sm text-muted-foreground">
-              Define rules that automatically assign computers to groups based
-              on their properties.
-            </p>
-          </div>
-          <div className="flex gap-2">
+        <PageHeading title="Dynamic groups" description="Assign computers to groups automatically using rules.">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               onClick={handleRefresh}
@@ -300,7 +295,7 @@ export function DynamicGroupsTable() {
             </Button>
             <Button onClick={openCreateDialog}>Create dynamic group</Button>
           </div>
-        </div>
+        </PageHeading>
 
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <Form {...form}>

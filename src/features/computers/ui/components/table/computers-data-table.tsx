@@ -1,11 +1,21 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
+
 import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { SearchIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { VirtualTable } from "@/components/virtual-table";
 import { useComputersTable } from "../../hooks/use-computers-table";
 import { computersColumns } from "./computers-columns";
@@ -24,34 +34,40 @@ export function ComputersTable() {
   });
 
   return (
-    <div className="flex w-full flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <InputGroup className="w-full max-w-xs">
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            placeholder="Search name or user…"
-            value={state.inputValue}
-            onChange={(event) => state.setInputValue(event.target.value)}
-          />
-        </InputGroup>
-        {state.hasActiveFilters ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={state.handleResetFilters}
-                aria-label="Reset filters"
-              >
-                <XIcon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Reset filters</TooltipContent>
-          </Tooltip>
-        ) : null}
-      </div>
+    <div className="flex w-full flex-col gap-5">
+      <PageHeading
+        title="Computers"
+        description="Find enrolled computers and check their connection status."
+      >
+        <div className="flex w-full items-center gap-2 sm:max-w-xs">
+          <InputGroup className="w-full">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Search computers by name or user"
+              placeholder="Search name or user…"
+              value={state.inputValue}
+              onChange={(event) => state.setInputValue(event.target.value)}
+            />
+          </InputGroup>
+          {state.hasActiveFilters ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={state.handleResetFilters}
+                  aria-label="Reset filters"
+                >
+                  <XIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Reset filters</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
+      </PageHeading>
       <VirtualTable
         table={table}
         pinnedStartColumns={2}

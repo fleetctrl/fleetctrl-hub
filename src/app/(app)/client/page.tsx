@@ -14,7 +14,7 @@ export default async function ClientUpdatesPage() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbPage>Client Updates</BreadcrumbPage>
+              <BreadcrumbPage>Client versions</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
