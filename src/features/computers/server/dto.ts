@@ -3,7 +3,7 @@ import type { ComputerRow } from "./schema";
 const ms = (value: Date | null) => value?.getTime();
 const opt = <T>(value: T | null) => value ?? undefined;
 
-// Response mappers: epoch-ms numbers, and absent fields where Convex returned undefined.
+// Response mappers: epoch-ms numbers, and absent fields for missing optional values.
 
 export function toComputerListItem(c: ComputerRow) {
     return {

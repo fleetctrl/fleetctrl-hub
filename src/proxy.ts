@@ -17,7 +17,7 @@ export function proxy(request: NextRequest) {
   );
 
   if (!isPublicRoute && !getSessionCookie(request)) {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
+    return NextResponse.redirect(new URL("/sign-in", process.env.SITE_URL ?? request.url));
   }
 
   return NextResponse.next();

@@ -2,9 +2,9 @@ import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, type TestSer
 
 /**
  * Where the device contract suite runs.
- *  - Default: the v3 API in-process (PGlite), with an admin session to seed data.
+ *  - Default: the API in-process (PGlite), with an admin session to seed data.
  *  - Remote: set CONTRACT_BASE_URL (public API base, e.g. https://localhost/api) and
- *    CONTRACT_ENROLLMENT_TOKEN to run the device-only checks against a live v2 or v3 stack.
+ *    CONTRACT_ENROLLMENT_TOKEN to run the device-only checks against a live deployment.
  *    CONTRACT_API_URL overrides the DPoP `htu` base (defaults to CONTRACT_BASE_URL).
  */
 export type ContractTarget = {

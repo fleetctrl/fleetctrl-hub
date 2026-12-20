@@ -18,7 +18,7 @@ import {
 const byCreation = <Row extends { createdAt: Date; id: string }>(a: Row, b: Row) =>
     a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 
-/** Apps assigned to a computer through its groups (`GET /apps/assigned`). Same JSON as v2. */
+/** Apps assigned to a computer through its groups (`GET /apps/assigned`). */
 export async function getAssignedApps(db: Database, computerId: string) {
     const releaseAssignments = await getReleaseAssignmentsForComputer(db, computerId);
     const included = releaseAssignments.filter((assignment) => assignment.assignType !== "exclude");
@@ -100,7 +100,7 @@ export async function getAssignedApps(db: Database, computerId: string) {
                                 run_as_system: requirement.runAsSystem,
                                 hash: requirement.hash,
                             })),
-                        // Raw documents in v2; the client reads `_id` and `storage_id`.
+                        // The client reads `_id` and `storage_id`.
                         scripts: scriptRows
                             .filter((script) => script.releaseId === release.id)
                             .sort(byCreation)
@@ -144,7 +144,7 @@ const ms = (value: number | undefined) => (value !== undefined ? new Date(value)
 
 /**
  * Install state report from a device. The (computer, app) row is locked, and the insert path
- * uses ON CONFLICT, so concurrent reports serialize. Failures surface as 500, as in v2.
+ * uses ON CONFLICT, so concurrent reports serialize. Failures surface as 500.
  */
 export async function updateInstallState(
     tx: Database,

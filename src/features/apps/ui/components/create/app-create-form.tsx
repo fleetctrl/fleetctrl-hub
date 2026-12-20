@@ -110,7 +110,7 @@ const validateStepAndContinue = async (
   }
 };
 
-// Helper for dropzone preview - adapted for Convex StoredFile
+// Helper for dropzone preview
 const toDropzonePreview = (
   file?: { name: string; size: number; type?: string | null } | null,
 ): File[] | undefined => {

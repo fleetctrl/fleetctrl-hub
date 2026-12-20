@@ -11,8 +11,7 @@ import { files } from "@/features/files/server";
 import { computerGroupMembers, computerGroups } from "@/features/groups/server/schema";
 import { createPostgresTestDatabase, testDatabaseUrl } from "@/server/testing/postgres";
 
-// The hot spots where Convex relied on serializable OCC mutations (§5 of the migration plan),
-// exercised with real parallel connections. Run with TEST_DATABASE_URL=postgres://... pnpm test.
+// Exercise transaction guarantees with parallel connections. Run with TEST_DATABASE_URL=postgres://... pnpm test.
 
 const tokens = { jwtSecret: "test-secret-that-is-at-least-32-characters", apiUrl: "https://fleet.test/api" };
 

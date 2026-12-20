@@ -1,7 +1,6 @@
 /**
  * Device access and refresh tokens.
- * Ported from convex/lib/jwt.ts; the secret and issuer now come from config instead of process.env.
- * Tokens issued by v2 stay valid because JWT_SECRET and API_URL (issuer + audience) are unchanged.
+ * Existing tokens stay valid when JWT_SECRET and API_URL (issuer + audience) are unchanged.
  */
 
 import { SignJWT, jwtVerify } from "jose";

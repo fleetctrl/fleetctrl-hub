@@ -1,5 +1,5 @@
 /**
- * Base64url helpers shared by DPoP, JWT and token hashing (ported unchanged from the Convex runtime).
+ * Base64url helpers shared by DPoP, JWT and token hashing.
  */
 
 /**
@@ -13,7 +13,6 @@ export function arrayBufferToBase64Url(buffer: ArrayBuffer | Uint8Array): string
         binary += String.fromCharCode(byte);
     }
 
-    // btoa is available in Convex runtime
     const base64 = btoa(binary);
     return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

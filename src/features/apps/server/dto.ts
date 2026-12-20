@@ -17,7 +17,7 @@ type ScriptRow = typeof releaseScripts.$inferSelect;
 type StaticAssignmentRow = typeof computerGroupReleases.$inferSelect;
 type DynamicAssignmentRow = typeof dynamicGroupReleases.$inferSelect;
 
-// Several responses expose raw Convex documents; these mappers keep that shape
+// Preserve the document shape expected by the dashboard
 // (`_id`, `_creationTime`, snake_case fields, absent optionals, `storage_id` for file references).
 
 const doc = (row: { id: string; createdAt: Date }) => ({ _id: row.id, _creationTime: row.createdAt.getTime() });

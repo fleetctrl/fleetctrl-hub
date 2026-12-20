@@ -44,7 +44,7 @@ export function createS3Storage(config: S3Config): ObjectStorage {
         region: config.region,
         credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
         forcePathStyle: true,
-        // RustFS rejects the default CRC checksums the SDK adds (same reason the compose file sets these for aws-cli).
+        // RustFS rejects the default CRC checksums the SDK adds.
         requestChecksumCalculation: "WHEN_REQUIRED",
         responseChecksumValidation: "WHEN_REQUIRED",
     });

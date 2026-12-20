@@ -1,105 +1,112 @@
-# Docker Environment
+# FleetCtrl deployment
 
-This directory contains the Docker setup for FleetCtrl Hub: the dashboard, the API, PostgreSQL, RustFS and a Caddy
-proxy that terminates HTTPS.
+Use Docker Compose v2. For a fresh installation, follow the [quick start](../README.md#docker-deployment).
+Run the commands below from the directory containing `docker-compose.yml` and your private `.env`.
+If Docker reports permission denied on its socket, use `sudo docker compose up -d` where authorized.
+If you just joined the Docker group, sign out and back in to activate membership.
 
-## Services
+## Services and networking
 
-- **hub**: the Next.js dashboard (UI only).
-- **api**: the Hono API: device API (`/api/*`), Better Auth (`/auth/*`) and the dashboard's admin API (`/api/admin/*`).
-- **db-migrate**: one-shot container (API image) that applies the SQL migrations before the API starts.
-- **postgres**: PostgreSQL 17; the API uses the `fleetctrl` database.
-- **rustfs** / **rustfs-init**: S3-compatible storage for installers, scripts and client updates (bucket `fleetctrl-files`).
-  RustFS is internal: the API streams downloads to devices.
-- **proxy**: Caddy. `/auth*` goes to the API unchanged, `/api*` goes to the API with `/api` stripped, everything else
-  goes to the hub. Devices sign DPoP proofs for `API_URL` + path, so this layout must not change.
-
-Files:
-
-- `docker-compose.production.yml`: published images (`ghcr.io/fleetctrl/fleetctrl-hub`, `ghcr.io/fleetctrl/fleetctrl-api`).
-- `docker-compose.yml`: builds both images from this repository.
-- `docker-compose.dev.yml`: only Postgres and RustFS, for running the API and dashboard on the host (see the main README).
-
-## Production Setup via curl
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/install.sh | bash
-cd fleetctrl-hub
-./manage.sh setup
-```
-
-The script downloads `docker-compose.production.yml` as `docker-compose.yml` (manage.sh uses Compose's default file
-name), both Caddyfiles, `.env.example` and `manage.sh`. Setup asks for the site URL, ports, storage directories and the
-TLS mode, generates the secrets, and starts everything. To install elsewhere, set `INSTALL_DIR=my-fleetctrl`.
-
-## manage.sh
-
-| Command | What it does |
+| Service | Purpose |
 | --- | --- |
-| `setup` | First-time installation and configuration |
-| `update` | Backup, pull newer images (or offer to update pinned tags), restart; migrations run automatically |
-| `backup` | `pg_dump` of the `fleetctrl` database plus a copy of the bucket, into `backups/backup-<date>/` |
-| `restore` | Restores one of those backups (replaces the current data) |
-| `check-migration` | Exports a running v2 and reports what the upgrade would import; no downtime, changes nothing |
-| `migrate-from-convex` | Upgrades a v2 (Convex) installation to v3, see below |
-| `rollback-to-convex` | Returns to v2 after an upgrade; changes made on v3 are lost |
-| `cleanup-convex` | Removes the Convex container, volume, database and buckets once v3 is confirmed |
-| `self-update` | Downloads the latest `manage.sh` |
+| `fleetctrl` | One Node.js process serves Next.js, Hono and Better Auth on HTTP port 3000 and runs background jobs. |
+| `postgres` | PostgreSQL 17 stores application state in `postgres_data`. |
+| `rustfs` | Private S3 storage for installers, scripts and client updates in `rustfs-data`. |
 
-## Upgrading from v2 (Convex)
+On startup FleetCtrl applies pending Drizzle migrations and ensures the S3 bucket exists before listening.
+Check readiness with `docker compose ps`, `docker compose logs fleetctrl` and `curl -fsS http://localhost:3000/api/health`.
+The last command should return `{"status":"ok"}`. Adjust the host port if you changed `PORT`.
 
-```bash
-./manage.sh self-update
-./manage.sh check-migration       # rehearsal on your data, v2 keeps running
-./manage.sh migrate-from-convex
+### HTTPS
+
+Terminate TLS at your own reverse proxy. For a proxy on the same host set these values in `.env` and recreate
+the app with `docker compose up -d`.
+
+```dotenv
+SITE_URL=https://fleetctrl.example.com
+BIND_ADDRESS=127.0.0.1
+PORT=3000
+TRUST_PROXY=true
 ```
 
-To install a release candidate, run `export REPO_REF=v3.0.0-rc.1` first: it selects `manage.sh`, the compose file and
-the images of that release. (`FLEETCTRL_VERSION` selects only the images.)
+Forward the entire origin to `http://127.0.0.1:3000`. Preserve the host, path, query and authentication
+headers including `Authorization` and `DPoP`. Forward the original scheme. Allow large uploads, long timeouts
+and unbuffered event streams. A proxy in a different container needs a reachable address or a shared network.
+For per-client sign-in limits, configure the proxy to overwrite `X-Forwarded-For` with the client IP.
+Only enable `TRUST_PROXY` when clients cannot reach the application directly. Otherwise leave it disabled
+to use the connecting IP address.
 
-While v2 is still running, the upgrade:
+The app handles `/api/*` (devices and admin API), `/auth/*` (Better Auth) and all dashboard routes.
+The default device URL is `SITE_URL` plus `/api`. Never strip this prefix at the proxy.
+Keep the original public URL, `API_URL` and `JWT_SECRET` on upgrades so enrolled clients continue to authenticate.
 
-1. Checks free disk space (the upgrade needs about 3 times the size of the stored files) and reads `API_URL`,
-   `JWT_SECRET` and `ALLOW_REGISTRATION` from Convex. Devices are bound to those values, so they win over `.env`.
-2. Downloads the v3 files and images, and pins the v2 images by digest, so that a rollback starts exactly what runs now
-   even after `:latest` has moved to v3.
+## Updates
 
-Then, with downtime:
-
-3. Stops the hub and the proxy (devices back off and retry), and exports Convex with file storage.
-4. Saves `docker-compose.yml`, `Caddyfile` and `.env` as `*.v2.bak` and writes the v3 versions. Postgres keeps its
-   existing volume and superuser (`POSTGRES_USER=convex`); v3 uses a new `fleetctrl` database next to Convex's.
-5. Creates and migrates the `fleetctrl` database, runs the importer with `--dry-run`, shows the report and asks before
-   importing. Conflicts that need a decision (for example two computers with the same key) are listed and only resolved
-   with your confirmation. The import reads every row and file back and compares it with the export.
-6. Starts v3, runs smoke checks, waits for a device to check in, then stops Convex (its data stays for rollback).
-
-If anything fails or you decline before v3 is reachable, v2 is started again automatically.
-
-Admins sign in again after the upgrade. Avoid enrolling devices and changing settings until you confirm the upgrade:
-`./manage.sh rollback-to-convex` restores the v2 files and data, and anything written on v3 is lost. When v3 works,
-run `./manage.sh cleanup-convex`.
-
-The importer can also be run by hand, from the API image:
+Back up first. Review changes in the release's Compose file and example settings. Keep your existing `.env`
+and Compose project name so the same volumes are mounted.
 
 ```bash
-docker compose run --rm --no-deps --user root -v "$PWD/../convex/backups:/backups" api \
-  node import-convex.js --zip /backups/<export>.zip --dry-run
+docker compose pull
+docker compose up -d --wait
 ```
 
-`--check` audits the export without a target database. `--files-only` copies the files to the bucket ahead of the cutover (they are immutable), so the import at cutover only
-copies new ones.
+When moving from the previous split v3 deployment, prepare external HTTPS first. Stop the old stack with
+`docker compose down` **without** `-v` before replacing its Compose file. Keep a copy of that file.
+Use the same database, bucket, volume names and secrets. Set the new HTTP `PORT` and point your proxy at it.
+Remove obsolete proxy and `NEXT_PUBLIC_*` settings once you have verified the new deployment.
 
-## Configuration
+## Backup and restore
 
-- `.env` holds the configuration (see `.env.example`). Never change `API_URL` or `JWT_SECRET` on an existing
-  installation: deployed devices are bound to them.
-- Persistence: `postgres_data` and `rustfs-data` volumes (or the directories chosen during setup); Caddy certificates
-  in `caddy_data`.
-
-## Testing the Docker setup
+For the bundled services, take a cold backup. Stop all three services before copying either data volume.
+These commands use the PostgreSQL image's tar utility to preserve numeric file ownership. Run in Bash
+and keep the backup directory private because it contains credentials.
 
 ```bash
-pnpm test:docker-build        # builds both images from scratch
-pnpm test:docker-deployment   # starts an isolated stack and checks auth, admin API, uploads, presence and the device API over HTTPS
+set -e
+umask 077
+backup="../fleetctrl-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir "$backup"
+cp .env docker-compose.yml "$backup/"
+docker compose stop
+for service in postgres rustfs; do
+  dir=/data
+  if [ "$service" = postgres ]; then dir=/var/lib/postgresql/data; fi
+  docker run --rm --volumes-from "$(docker compose ps -aq "$service"):ro" postgres:17.9 \
+    tar -C "$dir" -cf - . > "$backup/$service.tar"
+  tar -tf "$backup/$service.tar" >/dev/null
+done
+docker compose up -d --wait
 ```
+
+If copying fails, fix the failure or restart the services with `docker compose up -d`. Store the backup
+off the server. Retain the matching image versions. For an external database use its own backup procedure.
+
+To restore, use an **empty deployment** on a clean host with the same PostgreSQL major version.
+Copy the saved `.env` and Compose file into the deployment directory. Check that the volume names and
+any bind mount paths point to empty locations. Set `backup` to the saved directory.
+
+```bash
+set -e
+docker compose create postgres rustfs
+for service in postgres rustfs; do
+  dir=/data
+  if [ "$service" = postgres ]; then dir=/var/lib/postgresql/data; fi
+  docker run --rm -i --volumes-from "$(docker compose ps -aq "$service")" postgres:17.9 \
+    tar -C "$dir" -xf - < "$backup/$service.tar"
+done
+docker compose up -d --wait
+```
+
+Verify login, device check-ins and a file download before switching traffic.
+
+## Building locally
+
+From the repository's `docker/` directory, configure `.env` as above and run
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build --wait
+```
+
+Use the same pair of files for subsequent local builds. For development with hot reload see the
+[development instructions](../README.md#running-development). From the repository root,
+`pnpm test:docker-build` builds the image and `pnpm test:docker-deployment` checks a fresh HTTP deployment.

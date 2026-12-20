@@ -264,8 +264,6 @@ export function DynamicGroupsTable() {
   const isDialogOpen = dialogState !== null;
   const isLoading = isCreating || isUpdating || isDeleting;
 
-  // Convex queries are automatically reactive - no subscription needed!
-
   return (
     <div className="flex w-full flex-col gap-4 pb-10">
       {editingGroupId ? (

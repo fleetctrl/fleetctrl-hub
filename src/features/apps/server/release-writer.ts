@@ -150,7 +150,7 @@ export async function writeReleaseChildren(
     }
 }
 
-/** Deletes and returns a release's children so they can be recreated (simplified update strategy, as in v2). */
+/** Deletes and returns a release's children so they can be recreated. */
 export async function takeReleaseChildren(tx: Database, releaseId: string): Promise<ExistingChildren> {
     const [win32] = await tx.delete(win32Releases).where(eq(win32Releases.releaseId, releaseId)).returning();
     const [winget] = await tx.delete(wingetReleases).where(eq(wingetReleases.releaseId, releaseId)).returning();

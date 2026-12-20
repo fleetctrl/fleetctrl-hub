@@ -1,6 +1,6 @@
 # Device synchronization
 
-Deploy the Hub (including the Convex schema/functions) before deploying the updated Windows client. No data backfill is needed: new inventory fields are optional. Old clients can continue using `PATCH /computer/rustdesk-sync`, which still refreshes presence.
+Deploy the Hub before deploying the updated Windows client. No data backfill is needed: new inventory fields are optional. Old clients can continue using `PATCH /computer/rustdesk-sync`, which still refreshes presence.
 
 New clients send these requests on startup and then independently:
 

@@ -57,7 +57,7 @@ test("NUL characters in a report do not fail it", async () => {
     expect(computer).toEqual(expect.objectContaining({ loginUser: "jane", hardware: expect.objectContaining({ cpu_name: "CPU" }) }));
 });
 
-test("malformed bodies are still rejected as in v2", async () => {
+test("malformed bodies are rejected", async () => {
     const request = (path: string, body: string) =>
         server.app.request(path, { method: "POST", body, headers: { "enrollment-token": "x" } });
     expect((await request("/enroll", "{")).status).toBe(400);

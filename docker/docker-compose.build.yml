@@ -1,0 +1,5 @@
+# Local builds from a checkout. Use alongside docker-compose.yml.
+services:
+  fleetctrl:
+    image: fleetctrl-hub:local
+    build: ..

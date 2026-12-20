@@ -9,7 +9,7 @@ import {
     pgErrorCode,
 } from "@/server/db/errors";
 
-/** An expected failure whose message is safe to show to an admin (Convex mutation errors). */
+/** An expected failure whose message is safe to show to an admin. */
 export class DomainError extends Error {
     constructor(message: string, readonly status: ContentfulStatusCode = 400) {
         super(message);

@@ -21,7 +21,7 @@ export async function getPendingTasks(db: Database, computerId: string) {
     }));
 }
 
-/** Status report from the device that owns the task. Failures surface as 500, as in v2. */
+/** Status report from the device that owns the task. Failures surface as 500. */
 export async function updateTaskStatus(
     db: Database,
     args: { taskId: string; computerId: string; status: string; error: string | null },

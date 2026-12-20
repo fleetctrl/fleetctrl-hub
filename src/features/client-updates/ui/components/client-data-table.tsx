@@ -23,7 +23,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   clientColumns,
   type ClientUpdateRow,
-  type ClientUpdatesTableMeta,
 } from "./client-table-columns";
 import { toast } from "sonner";
 import { uploadFile as uploadStoredFile } from "@/features/files/ui";
@@ -128,11 +127,6 @@ export function ClientUpdatesTable() {
     data: rows,
     columns: clientColumns,
     getCoreRowModel: getCoreRowModel(),
-    meta: {
-      onActionComplete: () => {
-        // No-op for Convex (automatic reactivity)
-      },
-    } satisfies ClientUpdatesTableMeta,
   });
 
   const activeVersion = activeUpdate

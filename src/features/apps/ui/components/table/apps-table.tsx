@@ -56,9 +56,6 @@ export function AppsTable() {
     getCoreRowModel: getCoreRowModel(),
     meta: {
       onEdit: openEditDialog,
-      onActionComplete: () => {
-        // Convex is automatically reactive - no refetch needed
-      },
     } satisfies AppsTableMeta,
   });
 

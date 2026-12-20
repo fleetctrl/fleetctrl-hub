@@ -67,8 +67,7 @@ export async function assertExists(tx: Database, fileId: string): Promise<FileRo
 }
 
 /**
- * Response streaming a file's content (replaces the 307 redirect to Convex storage, see §8 of
- * the migration plan: the client sends Authorization + DPoP on redirects, which S3 rejects).
+ * Stream through the API because devices forward Authorization and DPoP on redirects, which S3 rejects.
  * Returns null when the file or its object is missing.
  */
 export async function streamFile(

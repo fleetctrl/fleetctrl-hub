@@ -7,11 +7,10 @@ import type { ESTree } from "@oxlint/plugins";
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const FEATURE_PATH = /^src\/features\/([^/]+)(?:\/(.*))?$/u;
 
-/** Sanctioned exceptions: the schema aggregator, drizzle-kit, the one-off importer and tests. */
+/** Sanctioned exceptions: the schema aggregator, drizzle-kit and tests. */
 const EXEMPT_FILES = [
 	/^src\/server\/db\/schema\.ts$/u,
 	/^drizzle\.config\.ts$/u,
-	/^scripts\/import-convex\//u,
 	/^tests\//u,
 	/^src\/server\/testing\//u,
 ];
@@ -45,7 +44,7 @@ function isTypeOnly(node: ESTree.ImportDeclaration | ESTree.ExportNamedDeclarati
 }
 
 /**
- * Feature ownership (docs/migration-convex-to-postgres.md §3):
+ * Feature ownership (AGENTS.md):
  *  - no deep imports: another feature is reached only through `server/index.ts` or `ui/index.ts`;
  *  - UI never imports server code at runtime; `ui/` may `import type` its own `server/admin.routes`;
  *  - only the composition root (`src/server/app.ts`) of the kernel depends on features.

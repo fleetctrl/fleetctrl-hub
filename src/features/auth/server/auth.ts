@@ -6,8 +6,7 @@ import type { AuthConfig } from "@/server/deps";
 import { account, session, user, verification } from "./schema";
 
 /**
- * Better Auth for the dashboard, mounted at `/auth/*` with `baseURL = SITE_URL`. Caddy forwards
- * `/auth*` without stripping a prefix, so the public URLs stay what the browser used with Convex.
+ * Better Auth for the dashboard, mounted at `/auth/*` with `baseURL = SITE_URL`. The HTTP server preserves this prefix.
  */
 export function createAuth(deps: { db: Database; auth: AuthConfig }) {
     return betterAuth({

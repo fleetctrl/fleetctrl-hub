@@ -6,7 +6,7 @@ import { paginate } from "@/server/pagination";
 import { versionSortKey } from "@/server/version-sort-key";
 import { clientUpdates, type ClientUpdateRow } from "./schema";
 
-/** Convex document shape the dashboard was built against (`_id`, `_creationTime`, snake_case). */
+/** Document shape expected by the dashboard (`_id`, `_creationTime`, snake_case). */
 export function toClientUpdateDoc(row: ClientUpdateRow) {
     return {
         _id: row.id,

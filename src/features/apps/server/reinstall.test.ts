@@ -8,8 +8,6 @@ import { requestReinstall, requestReinstallForApp } from "./admin.service";
 import { getAssignedApps, updateInstallState } from "./device.service";
 import { apps, computerAppsInstalls, computerGroupReleases, releases, wingetReleases } from "./schema";
 
-// Port of tests/reinstall.test.ts (convex-test) to Postgres.
-
 type Fixture = { computerId: string; appId: string; releaseId: string; installId: string };
 
 let t: TestDatabase;

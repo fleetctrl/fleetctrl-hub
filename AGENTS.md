@@ -1,11 +1,7 @@
 # FleetCtrl Hub
 
 The backend is a Hono API on Node (`src/server/index.ts`) with PostgreSQL (Drizzle ORM) and RustFS
-(S3) storage. Next.js (`src/app`) is UI only and talks to the API. Background and decisions:
-`docs/migration-convex-to-postgres.md`.
-
-`convex/` is the v2 backend, kept only so installations can roll back during the upgrade window.
-Do not add features there; it is deleted in Phase 6 of the migration plan.
+(S3) storage. Next.js (`src/app`) is UI only and talks to the API. See [architecture](docs/architecture.md) for request routing and storage.
 
 ## Code organization: feature ownership
 
@@ -34,7 +30,7 @@ Rules:
 7. Composition happens only in `src/server/app.ts`: routers, `requireSession`/`requireDevice`, event handlers, jobs.
 
 Rules 3 and 4 (and the kernel's independence) are enforced by `anti-slop/feature-boundaries` in `pnpm lint`.
-`src/server/db/schema.ts`, `drizzle.config.ts`, `scripts/import-convex/` and tests are the sanctioned exceptions.
+`src/server/db/schema.ts`, `drizzle.config.ts` and tests are the sanctioned exceptions.
 
 ## Device API contract
 

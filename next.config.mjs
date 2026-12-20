@@ -1,18 +1,14 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { NextConfig } from "next";
-
 const workspaceRoot = path.dirname(fileURLToPath(import.meta.url));
 
-// Behind Caddy, /api* and /auth* never reach Next.js. Without Caddy (`pnpm dev`), Next proxies
-// them to the API service so the browser stays same-origin, as it is in production.
+// In development the dashboard and API run separately.
 const apiProxyTarget = process.env.API_PROXY_TARGET
     ?? (process.env.NODE_ENV === "development" ? "http://localhost:3001" : undefined);
 
-const nextConfig: NextConfig = {
-    // eslint: { ignoreDuringBuilds: true },
-    output: "standalone",
+/** @type {import("next").NextConfig} */
+const nextConfig = {
     turbopack: {
         root: workspaceRoot,
     },

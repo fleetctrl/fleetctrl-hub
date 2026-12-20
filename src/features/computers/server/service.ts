@@ -117,7 +117,7 @@ function escapeLike(value: string) {
     return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-/** Every word must occur in the column (replaces the Convex full-text search index). */
+/** Every word must occur in the column. */
 export function containsAllWords(column: SQL | typeof computers.searchText, search: string): SQL | undefined {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return undefined;
@@ -131,7 +131,7 @@ export async function listComputersPaginated(
     const search = args.filter?.trim().toLowerCase();
     const searchCondition = search ? containsAllWords(computers.searchText, search) : undefined;
 
-    // Search results are ordered by name (Convex ordered them by relevance).
+    // Search results are ordered by name.
     const sort = searchCondition
         ? { key: computers.name, value: (row: ComputerRow) => row.name, desc: false }
         : args.sortField === "name"
