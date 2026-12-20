@@ -10,7 +10,7 @@ export function PageHeading({ title, description, children }: PageHeadingProps) 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <div className="mt-1 text-sm text-muted-foreground">{description}</div>
       </div>
       {children}

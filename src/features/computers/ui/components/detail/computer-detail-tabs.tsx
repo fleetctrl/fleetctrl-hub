@@ -1,6 +1,7 @@
 "use client";
-import { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -26,23 +27,18 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Copy, Cpu, Monitor, Network, KeyRound, Cable } from "lucide-react";
+import { copyConnection } from "../../clipboard";
 import { cn, relativeTime } from "@/lib/utils";
 import type { ComputerDetail } from "../../api";
 import { useComputerDetailTab, type ComputerTasks } from "../../hooks/use-computer-detail-tab";
 import { useComputerStatus } from "../../presence";
 
-type Detail = NonNullable<ReturnType<typeof useComputerDetailTab>>
+type Detail = NonNullable<ReturnType<typeof useComputerDetailTab>>;
 
 type Props = {
   detail: Detail;
+  onActivity?: () => void;
 };
 
 type ComputerData = ComputerDetail;
@@ -67,7 +63,7 @@ export const passwordFormSchema = z
     path: ["confirmPassword"],
   });
 
-type ChangePassworFormValues = z.infer<typeof passwordFormSchema>;
+type ChangePasswordFormValues = z.infer<typeof passwordFormSchema>;
 
 const changeNetworkStringSchema = z.object({
   networkString: z.string().min(1, { message: "Network string is required" }),
@@ -82,7 +78,7 @@ const taskStatusVariant = {
   ERROR: "destructive",
 } satisfies Record<string, "success" | "warning" | "destructive" | "secondary">;
 
-export default function ComputerDetailTabs({ detail }: Props) {
+export default function ComputerDetailTabs({ detail, onActivity }: Props) {
   if (detail.status === "loading") {
     return (
       <div className="flex w-full flex-col gap-6 py-6">
@@ -97,160 +93,192 @@ export default function ComputerDetailTabs({ detail }: Props) {
   }
 
   if (detail.status === "notFound") {
-    return (
-      <div className="py-6 text-sm text-muted-foreground">
-        Computer not found.
-      </div>
-    );
+    return <div className="py-6 text-sm text-muted-foreground">Computer not found.</div>;
   }
 
+  return <Inspector key={detail.computer.id} detail={detail} onActivity={onActivity} />;
+}
+
+function Inspector({ detail, onActivity }: Props & { detail: Extract<Detail, { status: "ready" }> }) {
   const {
+    computer,
+    tasks,
     openChangeNetwork,
     setOpenChangeNetwork,
     openChangePassword,
     setOpenChangePassword,
-    computer,
-    createTask,
-    tasks,
   } = detail;
+  const [tab, setTab] = useState("overview");
+  const { isOnline, lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
+  const hardware = computer.hardware;
+  const rustdesk = computer.rustdeskId;
+  const createTask: ComputerTasks["createTask"] = async (args) => {
+    const result = await detail.createTask(args);
+    onActivity?.();
+    setTab("activity");
+    return result;
+  };
 
   return (
-    <div className="flex w-full flex-col gap-6 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <PresenceIndicator computer={computer} />
+    <div className="@container w-full min-w-0">
+      <div className="flex items-center gap-4 py-5">
+        <div aria-hidden className="relative hidden w-[72px] shrink-0 @sm:block">
+          <div className="aspect-[1.55] rounded-[5px] border-[3px] border-[#28282f] bg-[url(/ribbons.svg)] bg-cover shadow-sm" />
+          <div className="mx-auto h-2 w-3 bg-gradient-to-b from-zinc-500 to-zinc-300" />
+          <div className="mx-auto h-0.5 w-8 rounded-full bg-zinc-400" />
         </div>
-        <div className="flex items-center gap-2">
-          <ChangePasswordDialog
-            computer={computer}
-            open={openChangePassword}
-            setOpen={setOpenChangePassword}
-            createTask={createTask}
-          />
-          <ChangeNetworkStringDialog
-            computer={computer}
-            open={openChangeNetwork}
-            setOpen={setOpenChangeNetwork}
-            createTask={createTask}
-          />
+        <div className="min-w-0">
+          <h1 className="break-all text-xl font-semibold tracking-tight">
+            {computer.name || "Unnamed computer"}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+            <span className={cn("size-2 rounded-full", isOnline ? "bg-emerald-500" : "bg-zinc-400")} />
+            <span className="font-medium text-foreground">{isOnline ? "Online" : "Offline"}</span>
+            <span>·</span>
+            <span title={lastConnection ? new Date(lastConnection).toLocaleString() : undefined}>
+              {lastConnection ? "Last seen " + relativeTime(lastConnection) : "Never seen"}
+            </span>
+          </div>
         </div>
       </div>
+      <div className="mb-6 flex flex-wrap gap-2">
+        {rustdesk != null && (
+          <Button size="sm" onClick={() => copyConnection(rustdesk)}>
+            <Copy />
+            Copy RustDesk command
+          </Button>
+        )}
+        <ChangePasswordDialog
+          computer={computer}
+          open={openChangePassword}
+          setOpen={setOpenChangePassword}
+          createTask={createTask}
+        />
+        <ChangeNetworkStringDialog
+          computer={computer}
+          open={openChangeNetwork}
+          setOpen={setOpenChangeNetwork}
+          createTask={createTask}
+        />
+      </div>
 
-      <Tabs defaultValue="overview">
-        <TabsList>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          if (value === "activity") onActivity?.();
+          setTab(value);
+        }}
+      >
+        <TabsList className="h-auto w-full justify-start gap-5 rounded-none border-b bg-transparent p-0 [&_button]:cursor-pointer [&_button]:rounded-none [&_button]:border-b-2 [&_button]:border-transparent [&_button]:px-0 [&_button]:pb-2.5 [&_button]:text-[13px] [&_button[data-state=active]]:border-primary [&_button[data-state=active]]:shadow-none">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="activity">
-            Activity{tasks?.length ? ` (${tasks.length})` : ""}
-          </TabsTrigger>
+          <TabsTrigger value="activity">Activity{tasks?.length ? ` (${tasks.length})` : ""}</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="overview" className="mt-4 flex flex-col gap-8">
+        <TabsContent
+          value="overview"
+          className="mt-5 grid gap-6 pb-5 @min-[650px]:grid-cols-2 @min-[650px]:gap-x-10"
+        >
           <section>
-            <SectionTitle>System</SectionTitle>
+            <SectionTitle>
+              <Monitor />
+              System
+            </SectionTitle>
             <dl>
-              <DetailRow label="Computer name">{computer.name}</DetailRow>
-              <DetailRow label="OS">
-                {computer.os ? (
-                  <>
-                    {computer.os}
-                    {computer.osVersion ? (
-                      <span className="text-muted-foreground"> {computer.osVersion}</span>
-                    ) : null}
-                  </>
-                ) : (
-                  "—"
-                )}
+              <DetailRow label="User">{computer.loginUser || "—"}</DetailRow>
+              <DetailRow label="Operating system">
+                {computer.os ?? "—"} {computer.osVersion}
               </DetailRow>
-              <DetailRow label="Client version">
-                {computer.clientVersion ?? "—"}
+              <DetailRow label="Client version">{computer.clientVersion ?? "—"}</DetailRow>
+              <DetailRow label="Last check-in">
+                {lastConnection ? new Date(lastConnection).toLocaleString() : "—"}
               </DetailRow>
+              <DetailRow label="Enrolled">{new Date(computer.createdAt).toLocaleDateString()}</DetailRow>
             </dl>
           </section>
-
           <section>
-            <SectionTitle>Hardware</SectionTitle>
-            <dl>
-              <DetailRow label="Processor">{computer.hardware?.cpu_name ?? "—"}</DetailRow>
-              <DetailRow label="Cores / logical CPUs">
-                {computer.hardware ? `${computer.hardware.cpu_cores} / ${computer.hardware.cpu_logical_processors}` : "—"}
-              </DetailRow>
-              <DetailRow label="RAM">{formatBytes(computer.hardware?.ram_bytes)}</DetailRow>
-              <DetailRow label="Windows drive">{computer.hardware?.system_drive ?? "—"}</DetailRow>
-              <DetailRow label="Drive capacity">{formatBytes(computer.hardware?.system_drive_total_bytes)}</DetailRow>
-              <DetailRow label="Free space">{formatBytes(computer.hardware?.system_drive_free_bytes)}</DetailRow>
-              <DetailRow label="Last inventory">
-                {computer.lastInventoryAt ? new Date(computer.lastInventoryAt).toLocaleString("cs") : "—"}
-              </DetailRow>
-            </dl>
-          </section>
-
-          <section>
-            <SectionTitle>Remote access</SectionTitle>
+            <SectionTitle>
+              <Network />
+              Remote access
+            </SectionTitle>
             <dl>
               <DetailRow label="RustDesk ID">
-                <span className="tabular-nums">
-                  {computer.rustdeskId?.toString() ?? "—"}
-                </span>
+                <CopyValue value={rustdesk?.toString()} label="RustDesk ID" />
+              </DetailRow>
+              <DetailRow label="IP address">
+                <CopyValue value={computer.ip} label="IP address" />
               </DetailRow>
               {computer.intuneId && (
                 <DetailRow label="Intune ID">
-                  <span className="break-all">{computer.intuneId}</span>
+                  <CopyValue value={computer.intuneId} label="Intune ID" />
                 </DetailRow>
               )}
-              <DetailRow label="IP address">
-                <span className="tabular-nums">{computer.ip ?? "—"}</span>
-              </DetailRow>
             </dl>
           </section>
-
-          <section>
-            <SectionTitle>Usage</SectionTitle>
-            <dl>
-              <DetailRow label="Login user">
-                {computer.loginUser ?? "—"}
-              </DetailRow>
-              <DetailRow label="Last check-in">
-                <LastCheckIn computer={computer} />
-              </DetailRow>
-            </dl>
+          <section className="@min-[650px]:col-span-2">
+            <SectionTitle>
+              <Cpu />
+              Hardware
+            </SectionTitle>
+            {hardware ? (
+              <dl>
+                <DetailRow label="Processor">{hardware.cpu_name}</DetailRow>
+                <DetailRow label="CPU topology">
+                  {hardware.cpu_cores} cores · {hardware.cpu_logical_processors} logical processors
+                </DetailRow>
+                <DetailRow label="Memory">{formatBytes(hardware.ram_bytes)}</DetailRow>
+                <DetailRow label={`Windows drive ${hardware.system_drive}`}>
+                  {formatBytes(hardware.system_drive_free_bytes)} free of{" "}
+                  {formatBytes(hardware.system_drive_total_bytes)}
+                  <Progress
+                    aria-label="Disk space used"
+                    className="mt-2 h-1.5 max-w-xs border-0"
+                    value={100 * (1 - hardware.system_drive_free_bytes / hardware.system_drive_total_bytes)}
+                  />
+                </DetailRow>
+                <DetailRow label="Last inventory">
+                  {computer.lastInventoryAt ? new Date(computer.lastInventoryAt).toLocaleString() : "—"}
+                </DetailRow>
+              </dl>
+            ) : (
+              <p className="py-2 text-[13px] text-muted-foreground">
+                This computer hasn’t reported its hardware yet.
+              </p>
+            )}
           </section>
         </TabsContent>
-
-        <TabsContent value="activity" className="mt-4">
+        <TabsContent value="activity" aria-live="polite">
           {tasks?.length ? (
-            <div className="overflow-hidden rounded-sm border bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Date/Time</TableHead>
-                    <TableHead>Error</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tasks.map((task) => (
-                    <TableRow key={task.id}>
-                      <TableCell className="font-medium">{task.taskType}</TableCell>
-                      <TableCell>
-                        <Badge variant={taskStatusVariant[task.status] ?? "secondary"}>
-                          {task.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {new Date(task.createdAt).toLocaleString("cs")}
-                      </TableCell>
-                      <TableCell className="max-w-md truncate text-destructive">
-                        {task.error ?? ""}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <ol className="divide-y">
+              {[...tasks].reverse().map((task) => (
+                <li key={task.id} className="py-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {task.taskType === "SET_PASSWD"
+                        ? "Change RustDesk password"
+                        : task.taskType === "SET_NETWORK_STRING"
+                          ? "Change network"
+                          : task.taskType}
+                    </span>
+                    <Badge variant={taskStatusVariant[task.status]}>
+                      {
+                        {
+                          PENDING: "Queued",
+                          IN_PROGRESS: "In progress",
+                          SUCCESS: "Completed",
+                          ERROR: "Failed",
+                        }[task.status]
+                      }
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {new Date(task.createdAt).toLocaleString()}
+                  </p>
+                  {task.error && <p className="mt-2 break-words text-destructive">{task.error}</p>}
+                </li>
+              ))}
+            </ol>
           ) : (
-            <p className="rounded-sm border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
-              No device actions yet.
+            <p className="py-6 text-sm text-muted-foreground">
+              {tasks ? "No tasks have been sent to this computer." : "Loading activity…"}
             </p>
           )}
         </TabsContent>
@@ -259,56 +287,44 @@ export default function ComputerDetailTabs({ detail }: Props) {
   );
 }
 
-/** Live online dot, name and status badge (presence pushed over SSE, see ../../presence.tsx). */
-function PresenceIndicator({ computer }: { computer: ComputerData }) {
-  const { isOnline, lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
+function CopyValue({ value, label }: { value?: string; label: string }) {
+  if (!value) return "—";
   return (
-    <>
-      <span
-        className={cn(
-          "size-2 shrink-0 rounded-full",
-          isOnline ? "bg-success" : "bg-muted-foreground/40",
-        )}
-        title={isOnline ? "Online" : "Offline"}
-      />
-      <h1 className="truncate text-xl font-semibold">{computer.name}</h1>
-      <Badge variant={isOnline ? "success" : "outline"}>
-        {isOnline ? "Online" : relativeTime(lastConnection)}
-      </Badge>
-    </>
+    <button
+      className="flex max-w-full cursor-pointer items-center gap-2 break-all text-left font-mono text-xs hover:text-primary"
+      aria-label={`Copy ${label} ${value}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          toast.success(`${label} copied`);
+        } catch {
+          toast.error("Clipboard unavailable");
+        }
+      }}
+    >
+      {value}
+      <Copy className="size-3.5 shrink-0 text-muted-foreground" />
+    </button>
   );
 }
 
-function LastCheckIn({ computer }: { computer: ComputerData }) {
-  const { lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
-  return typeof lastConnection === "number"
-    ? `${new Date(lastConnection).toLocaleString("cs")} (${relativeTime(lastConnection)})`
-    : "—";
-}
-
-function formatBytes(bytes: number | undefined) {
-  return bytes === undefined ? "—" : `${(bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })} GiB`;
+function formatBytes(bytes: number) {
+  return `${(bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })} GiB`;
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="mb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+    <h2 className="mb-1.5 flex items-center gap-2 text-sm font-semibold [&_svg]:size-4 [&_svg]:text-muted-foreground">
       {children}
     </h2>
   );
 }
 
-function DetailRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[10rem_1fr] items-baseline gap-4 border-b border-border/60 py-2.5 last:border-b-0">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{children}</dd>
+    <div className="grid grid-cols-[min(40%,9rem)_minmax(0,1fr)] items-baseline gap-3 border-b border-border/70 py-2 text-[13px] last:border-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="[overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
@@ -324,7 +340,7 @@ function ChangePasswordDialog({
   setOpen: Dispatch<SetStateAction<boolean>>;
   createTask: ComputerTasks["createTask"];
 }) {
-  const form = useForm<ChangePassworFormValues>({
+  const form = useForm<ChangePasswordFormValues>({
     resolver: zodResolver(passwordFormSchema),
     defaultValues: {
       password: "",
@@ -332,7 +348,7 @@ function ChangePasswordDialog({
     },
   });
 
-  async function onSubmit(values: ChangePassworFormValues) {
+  async function onSubmit(values: ChangePasswordFormValues) {
     const taskData = {
       password: values.password,
     };
@@ -355,13 +371,16 @@ function ChangePasswordDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">Change Password</Button>
+        <Button variant="outline" size="sm">
+          <KeyRound />
+          Change password
+        </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Set new RustDesk password</DialogTitle>
           <DialogDescription>
-            A task will be created and executed on the device.
+            This task will run on <strong>{computer.name}</strong> at its next check-in.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -376,8 +395,7 @@ function ChangePasswordDialog({
                     <Input type="password" {...field} />
                   </FormControl>
                   <FormDescription>
-                    Must be at least 8 characters, contain one uppercase letter
-                    and one number.
+                    Must be at least 8 characters, contain one uppercase letter and one number.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -398,7 +416,7 @@ function ChangePasswordDialog({
               )}
             />
 
-            <Button type="submit" className="w-full">
+            <Button type="submit" disabled={form.formState.isSubmitting} className="w-full">
               Change Password
             </Button>
           </form>
@@ -450,14 +468,15 @@ function ChangeNetworkStringDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          Change Network
+          <Cable />
+          Change network
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Change Network</DialogTitle>
           <DialogDescription>
-            A task will be created and executed on the device.
+            This task will run on <strong>{computer.name}</strong> at its next check-in.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -476,7 +495,7 @@ function ChangeNetworkStringDialog({
               )}
             />
 
-            <Button type="submit" className="w-full">
+            <Button type="submit" disabled={form.formState.isSubmitting} className="w-full">
               Change Network
             </Button>
           </form>

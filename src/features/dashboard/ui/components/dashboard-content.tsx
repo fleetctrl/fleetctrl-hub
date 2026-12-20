@@ -1,417 +1,492 @@
 "use client";
 
-import { useMemo } from "react";
-
+import { useMemo, useRef, useState, useEffect } from "react";
 import Link from "next/link";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  type ColumnDef,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
-import {
-  Activity,
-  ArrowRight,
+  ArrowLeft,
   ArrowUpRight,
-  Boxes,
+  ArrowUpDown,
+  CircleArrowUp,
+  ExternalLink,
   KeyRound,
   Monitor,
   Plus,
-  Users,
-  type LucideIcon,
+  Search,
+  X,
 } from "lucide-react";
-
+import { PinButton } from "./pinned-computers";
 import { useApps } from "@/features/apps/ui";
-import { useClientUpdates } from "@/features/client-updates/ui";
+import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
+  ComputerDetailTabs,
+  isOnline,
+  matchesComputer,
   useComputers,
-  useComputerStatus,
-  useOnlineCount,
+  useComputerDetailTab,
   usePushedConnections,
   type ComputerListItem,
 } from "@/features/computers/ui";
-import { useEnrollmentTokens } from "@/features/device-auth/ui";
+import { KeyCreateDialog, useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
-import { PageHeading } from "@/components/page-heading";
-import { VirtualTable } from "@/components/virtual-table";
-import { Badge } from "@/components/ui/badge";
+import { useComputerTasks } from "@/features/tasks/ui";
 import { Button } from "@/components/ui/button";
-
 import { Skeleton } from "@/components/ui/skeleton";
-import { relativeTime } from "@/lib/utils";
+import { useCurrentTime } from "@/hooks/use-current-time";
+import { cn, relativeTime } from "@/lib/utils";
 
-type MetricProps = {
-  title: string;
-  value: number;
-  detail: string;
-  icon: LucideIcon;
-  href: string;
-  color: string;
+const views = ["All", "Online", "Offline", "Updates"] as const;
+const params = {
+  device: parseAsString,
+  view: parseAsStringLiteral(views).withDefault("All"),
+  sort: parseAsStringLiteral(["Name", "Last seen"] as const).withDefault("Name"),
 };
-
-type ComputerRow = ComputerListItem;
-
-const recentComputerColumns: ColumnDef<ComputerRow>[] = [
-  {
-    accessorKey: "name",
-    header: "Computer",
-    size: 192,
-    cell: ({ row }) => (
-      <Link
-        href={`/computers/${row.original.id}`}
-        className="flex min-w-0 items-center gap-3 hover:text-primary"
-      >
-        <Monitor className="size-[18px] shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate font-medium">
-            {row.original.name ?? row.original.rustdeskId ?? "Unnamed"}
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {row.original.loginUser ?? row.original.os ?? "No user"}
-          </span>
-        </div>
-      </Link>
-    ),
-  },
-  {
-    accessorKey: "clientVersion",
-    header: "Client",
-    size: 80,
-    cell: ({ row }) => row.original.clientVersion ?? "Unknown",
-  },
-  {
-    id: "status",
-    header: "Status",
-    size: 95,
-    cell: function StatusCell({ row }) {
-      const { isOnline: online } = useComputerStatus(
-        row.original.id,
-        row.original.lastConnection,
-      );
-
-      return (
-        <Badge variant={online ? "success" : "outline"}>
-          <span className="size-1.5 rounded-full bg-current" />
-          {online ? "Online" : "Offline"}
-        </Badge>
-      );
-    },
-  },
-  {
-    accessorKey: "lastConnection",
-    header: () => <div className="text-right">Last seen</div>,
-    size: 110,
-    cell: function LastSeenCell({ row }) {
-      const { lastConnection } = useComputerStatus(
-        row.original.id,
-        row.original.lastConnection,
-      );
-      return (
-        <div className="text-right text-muted-foreground">
-          {lastConnection ? relativeTime(lastConnection) : "Never"}
-        </div>
-      );
-    },
-  },
-];
-
-function RecentComputersTable({ computers }: { computers: ComputerRow[] }) {
-  const table = useReactTable({
-    data: computers,
-    columns: recentComputerColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (computer) => computer.id,
-  });
-
-  return (
-    <VirtualTable
-      table={table}
-      ariaLabel="Recent computers"
-      emptyMessage="No computers enrolled."
-      isInitialLoading={false}
-      isLoadingMore={false}
-      hasMore={false}
-      onLoadMore={() => {}}
-      height="19.375rem"
-      estimateRowHeight={62}
-      className="rounded-none border-0 shadow-none [&_td]:h-[62px] [&_td:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5 [&_th]:text-xs"
-    />
-  );
-}
-
-function Metric({
-  title,
-  value,
-  detail,
-  icon: Icon,
-  href,
-  color,
-}: MetricProps) {
-  return (
-    <Link
-      href={href}
-      className="group min-w-0 rounded-2xl border bg-card p-4 shadow-xs transition-shadow hover:shadow-md sm:p-5"
-    >
-      <div className="flex items-center justify-between">
-        <span className={`grid size-9 place-items-center rounded-lg ${color}`}>
-          <Icon className="size-[19px]" />
-        </span>
-        <ArrowUpRight className="size-4 text-muted-foreground group-hover:text-primary" />
-      </div>
-      <h2 className="mt-4 text-sm font-medium">{title}</h2>
-      <p className="mt-1 text-3xl font-semibold tracking-tight">
-        {value.toLocaleString()}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{detail}</p>
-    </Link>
-  );
-}
-
-function FleetHealth({
-  online,
-  total,
-  version,
-  outdated,
-}: {
-  online: number;
-  total: number;
-  version?: string;
-  outdated: number;
-}) {
-  const percentage = total ? Math.round((100 * online) / total) : 0;
-  return (
-    <section className="relative flex flex-col overflow-hidden rounded-2xl border border-[#303238] bg-[#191b21] p-6 text-white shadow-xs">
-      <div className="pointer-events-none absolute inset-0 bg-[url(/isometric-grid.svg)] opacity-60 [mask-image:linear-gradient(black,transparent_80%)]" />
-      <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-        <Activity className="size-5 text-chart-1" /> Fleet health
-      </h2>
-      <div className="relative mx-auto my-5 grid size-44 place-items-center">
-        <svg
-          viewBox="0 0 180 180"
-          className="absolute inset-0 -rotate-90"
-          aria-hidden="true"
-        >
-          <circle
-            cx="90"
-            cy="90"
-            r="79"
-            fill="none"
-            stroke="#363841"
-            strokeWidth="14"
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="79"
-            fill="none"
-            stroke="var(--chart-1)"
-            strokeWidth="14"
-            pathLength="100"
-            strokeDasharray={`${percentage} 100`}
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="79"
-            fill="none"
-            stroke="#191b21"
-            strokeWidth="16"
-            pathLength="200"
-            strokeDasharray="1 3"
-          />
-        </svg>
-        <div className="text-center">
-          <p className="text-4xl font-semibold tracking-tight">
-            {total ? `${percentage}%` : "—"}
-          </p>
-          <p className="mt-1 text-sm text-zinc-300">Online</p>
-        </div>
-      </div>
-      <div className="mb-5 flex justify-center gap-6 text-sm text-zinc-300">
-        <span className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-chart-1" />
-          Online <strong className="text-white">{online}</strong>
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-zinc-500" />
-          Offline <strong className="text-white">{total - online}</strong>
-        </span>
-      </div>
-      <Link
-        href="/client"
-        className="mt-auto grid gap-3 border-t border-white/15 pt-5 text-sm text-zinc-300 hover:text-white"
-      >
-        <span className="flex justify-between gap-2">
-          Active client
-          <span className="truncate font-medium text-white">
-            {version ?? "Not selected"}
-          </span>
-        </span>
-        <span className="flex justify-between gap-2">
-          Updates needed
-          <span className="font-medium text-white">
-            {version ? outdated : "—"}
-          </span>
-        </span>
-      </Link>
-    </section>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="@container grid w-full gap-6" aria-busy="true">
-      <Skeleton className="h-16 w-60 bg-secondary" />
-      <div className="grid grid-cols-2 gap-4 @3xl:grid-cols-4">
-        {[1, 2, 3, 4].map((key) => (
-          <Skeleton key={key} className="h-48 rounded-2xl bg-secondary" />
-        ))}
-      </div>
-      <Skeleton className="h-96 rounded-2xl bg-secondary" />
-    </div>
-  );
-}
+type Row = {
+  computer: ComputerListItem;
+  online: boolean;
+  seen: number;
+  update: boolean;
+};
 
 export function DashboardContent() {
   const computers = useComputers();
-  const apps = useApps();
-  const staticGroups = useStaticGroups();
-  const dynamicGroups = useDynamicGroups();
-  const clientUpdates = useClientUpdates();
-  const enrollmentTokens = useEnrollmentTokens();
+  const version = useActiveClientUpdate()?.version;
   const pushed = usePushedConnections();
-  const onlineComputers = useOnlineCount(computers ?? []);
+  const now = useCurrentTime();
+  const [{ device, view, sort }, setParams] = useQueryStates(params);
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const rows = useMemo(() => {
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    return (computers ?? [])
+      .map((computer) => {
+        const seen = Math.max(computer.lastConnection ?? 0, pushed.get(computer.id) ?? 0);
+        return {
+          computer,
+          seen,
+          online: isOnline(seen, now),
+          update: !!version && computer.clientVersion !== version,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (sort === "Last seen" ? b.seen - a.seen : 0) || collator.compare(a.computer.name, b.computer.name),
+      );
+  }, [computers, now, pushed, version, sort]);
 
-  const recentComputers = useMemo(() => {
-    const lastSeen = (computer: ComputerRow) =>
-      Math.max(computer.lastConnection ?? 0, pushed.get(computer.id) ?? 0);
-    return [...(computers ?? [])].sort((a, b) => lastSeen(b) - lastSeen(a));
-  }, [computers, pushed]);
+  const online = rows.filter((row) => row.online).length;
+  const counts = {
+    All: rows.length,
+    Online: online,
+    Offline: rows.length - online,
+    Updates: rows.filter((row) => row.update).length,
+  };
+  const filtered = rows.filter((row) => {
+    if (
+      (view === "Online" && !row.online) ||
+      (view === "Offline" && row.online) ||
+      (view === "Updates" && !row.update)
+    )
+      return false;
+    return matchesComputer(row.computer, query);
+  });
+  // Keep the preview on the same machine while heartbeats reorder the list.
+  const [preview, setPreview] = useState<string>();
+  const first = filtered[0]?.computer.id;
+  const selected = device ?? preview ?? first;
+  useEffect(() => {
+    if (!preview && first) setPreview(first);
+  }, [first, preview]);
+  const outsideFilter = selected && !filtered.some((row) => row.computer.id === selected);
+  const reset = () => {
+    setPreview(undefined);
+    setQuery("");
+    void setParams({ view: null, device: null });
+  };
 
-  const isLoading = [
-    computers,
-    apps,
-    staticGroups,
-    dynamicGroups,
-    clientUpdates,
-    enrollmentTokens,
-  ].some((value) => value === undefined);
+  useEffect(() => {
+    function focusFilter(event: KeyboardEvent) {
+      if (
+        event.key !== "/" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.matches("input,textarea,select") || event.target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      input.current?.focus();
+    }
+    window.addEventListener("keydown", focusFilter);
+    return () => window.removeEventListener("keydown", focusFilter);
+  }, []);
 
-  if (isLoading) {
-    return <DashboardSkeleton />;
-  }
+  if (!computers) return <Skeleton className="mx-2 mb-2 flex-1 bg-card" aria-label="Loading fleet" />;
+  if (!computers.length) return <FirstComputer />;
 
-  const computerRows = computers ?? [];
-  const appRows = apps ?? [];
-  const staticGroupRows = staticGroups ?? [];
-  const dynamicGroupRows = dynamicGroups ?? [];
-  const clientUpdateRows = clientUpdates ?? [];
-  const enrollmentTokenRows = enrollmentTokens ?? [];
+  const select = (id: string) => {
+    setPreview(id);
+    void setParams({ device: id }, { history: device ? "replace" : "push" });
+  };
 
-  const totalComputers = computerRows.length;
-  const totalGroups = staticGroupRows.length + dynamicGroupRows.length;
-  const totalInstalls = appRows.reduce(
-    (total, app) => total + (app.installedCount ?? 0),
-    0,
-  );
-  const activeClientUpdate = clientUpdateRows.find(
-    (update) => update.is_active,
-  );
-  const outdatedComputers = activeClientUpdate
-    ? computerRows.filter(
-        (computer) => computer.clientVersion !== activeClientUpdate.version,
-      ).length
-    : 0;
-  const activeEnrollmentTokens = enrollmentTokenRows.filter((token) => {
-    const hasUses = token.remainingUses === -1 || token.remainingUses > 0;
-    const isExpired = token.expiresAt ? token.expiresAt < Date.now() : false;
-    return !token.disabled && hasUses && !isExpired;
-  }).length;
   return (
-    <div className="@container flex w-full flex-col gap-6 pb-10">
-      <PageHeading
-        title="Fleet overview"
-        description="Monitor your computers, apps, and client updates."
-      >
-        <Button asChild>
-          <Link href="/apps/create">
-            <Plus />
-            Create app
-          </Link>
-        </Button>
-      </PageHeading>
-
-      <div className="grid grid-cols-2 gap-3 sm:gap-5 @3xl:grid-cols-4">
-        <Metric
-          title="Computers"
-          value={totalComputers}
-          detail={`${onlineComputers} online now`}
-          icon={Monitor}
-          href="/computers"
-          color="bg-accent text-accent-foreground"
-        />
-        <Metric
-          title="App installs"
-          value={totalInstalls}
-          detail={`${appRows.length} ${appRows.length === 1 ? "app" : "apps"} managed`}
-          icon={Boxes}
-          href="/apps"
-          color="bg-chart-2/12 text-blue-700 dark:text-blue-300"
-        />
-        <Metric
-          title="Groups"
-          value={totalGroups}
-          detail={`${staticGroupRows.length} static, ${dynamicGroupRows.length} dynamic`}
-          icon={Users}
-          href="/groups"
-          color="bg-chart-5/15 text-violet-700 dark:text-violet-300"
-        />
-        <Metric
-          title="Active keys"
-          value={activeEnrollmentTokens}
-          detail={`${enrollmentTokenRows.length} enrollment ${enrollmentTokenRows.length === 1 ? "key" : "keys"}`}
-          icon={KeyRound}
-          href="/keys"
-          color="bg-success/10 text-success"
-        />
-      </div>
-      <div className="grid gap-5 @min-[840px]:grid-cols-[minmax(310px,1fr)_2fr]">
-        <FleetHealth
-          online={onlineComputers}
-          total={totalComputers}
-          version={activeClientUpdate?.version}
-          outdated={outdatedComputers}
-        />
-        <section className="min-w-0 overflow-hidden rounded-2xl border bg-card shadow-xs">
-          <div className="flex items-center justify-between gap-2 px-5 py-5">
-            <h2 className="text-lg font-semibold tracking-tight">
-              Recent computers
-            </h2>
-            <Link
-              href="/computers"
-              className="flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary hover:underline"
-            >
-              View all <ArrowRight className="size-4" />
-            </Link>
-          </div>
-          {totalComputers ? (
-            <RecentComputersTable computers={recentComputers} />
-          ) : (
-            <div className="flex h-80 flex-col items-center justify-center gap-3 px-5 text-center">
-              <Monitor className="size-9 text-muted-foreground" />
-              <h3 className="font-semibold">No computers enrolled</h3>
-              <p className="text-sm text-muted-foreground">
-                Use an enrollment key to connect your first computer.
-              </p>
-              <Button asChild variant="outline">
-                <Link href="/keys">
-                  <KeyRound />
-                  Enrollment keys
-                </Link>
+    <div className="@container mx-2 flex min-h-0 flex-1 flex-col md:ml-0">
+      <div className="grid min-h-0 flex-1 gap-2 @min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]">
+        <section
+          className={cn("workspace-pane flex min-h-0 flex-col", device && "hidden @min-[740px]:flex")}
+          aria-label="Fleet computers"
+        >
+          <div className="flex items-center justify-between gap-2 px-4 pt-3">
+            <h1 className="text-[15px] font-semibold">Computers</h1>
+            <KeyCreateDialog>
+              <Button size="sm" variant="outline" className="h-7 text-xs">
+                <Plus />
+                Enroll
               </Button>
+            </KeyCreateDialog>
+          </div>
+          <div className="relative mx-3 my-3">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+            <input
+              ref={input}
+              aria-label="Filter computers"
+              placeholder="Name, user, IP or RustDesk ID"
+              className="h-9 w-full rounded-md border bg-muted pr-8 pl-8 text-[13px] outline-none focus:border-ring focus:bg-card focus:ring-2 focus:ring-ring/20"
+              value={query}
+              onChange={(event) => {
+                setPreview(undefined);
+                setQuery(event.target.value);
+                if (device) void setParams({ device: null });
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setPreview(undefined);
+                  setQuery("");
+                }
+                if ((event.key === "Enter" || event.key === "ArrowDown") && filtered.length) {
+                  event.preventDefault();
+                  select(filtered[0].computer.id);
+                  document.getElementById("fleet-results")?.focus();
+                }
+              }}
+            />
+            {query ? (
+              <button
+                className="absolute inset-y-0 right-0 grid w-9 place-items-center text-muted-foreground"
+                aria-label="Clear filter"
+                onClick={() => {
+                  setPreview(undefined);
+                  setQuery("");
+                  input.current?.focus();
+                }}
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute top-2 right-3 text-xs text-muted-foreground">
+                /
+              </kbd>
+            )}
+          </div>
+          <div
+            className="mx-3 mb-3 flex overflow-x-auto rounded-lg bg-secondary p-[3px]"
+            aria-label="Connection and client filters"
+            role="group"
+          >
+            {views.map((label) => (
+              <button
+                key={label}
+                aria-pressed={view === label}
+                title={
+                  label === "Updates"
+                    ? version
+                      ? "Client version differs from " + version
+                      : "No active client version"
+                    : label
+                }
+                onClick={() => {
+                  setPreview(undefined);
+                  void setParams({ view: label, device: null });
+                }}
+                className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 px-1 rounded-[6px] text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
+              >
+                {label}
+                <span className="text-[11px] font-normal tabular-nums">{counts[label]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between border-y bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
+            <span>
+              {filtered.length} {filtered.length === 1 ? "computer" : "computers"}
+            </span>
+            <button
+              type="button"
+              className="flex cursor-pointer items-center gap-1.5 hover:text-foreground"
+              aria-label={`Sorted by ${sort}. Switch sort order`}
+              onClick={() => void setParams({ sort: sort === "Name" ? "Last seen" : "Name" })}
+            >
+              {sort}
+              <ArrowUpDown size={12} />
+            </button>
+          </div>
+          {filtered.length ? (
+            <ComputerList rows={filtered} selected={selected} select={select} />
+          ) : (
+            <div className="grid flex-1 place-content-center gap-3 p-6 text-center text-sm text-muted-foreground">
+              {view === "Updates" && !version ? (
+                <Link href="/client" className="text-primary">
+                  Choose an active client version
+                </Link>
+              ) : (
+                "No matching computers"
+              )}
+              <Button variant="outline" size="sm" onClick={reset}>
+                Show all
+              </Button>
+            </div>
+          )}
+          <Link
+            href="/client"
+            className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <CircleArrowUp size={14} />
+            Active client{" "}
+            <span className="ml-auto font-mono text-foreground">{version ?? "Not selected"}</span>
+            <ArrowUpRight size={13} />
+          </Link>
+        </section>
+
+        <section
+          className={cn("workspace-pane min-h-0 flex-col", device ? "flex" : "hidden @min-[740px]:flex")}
+          aria-label="Computer inspector"
+        >
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-[13px] font-medium">
+            <button
+              className="flex items-center gap-1 @min-[740px]:hidden"
+              onClick={() => void setParams({ device: null })}
+            >
+              <ArrowLeft size={16} />
+              Computers
+            </button>
+            <span className="hidden items-center gap-2 @min-[740px]:flex">
+              <Monitor size={15} />
+              Computer details
+            </span>
+            <div className="ml-auto flex items-center gap-3">
+              {selected && <PinButton id={selected} />}
+              {selected && (
+                <Link
+                  className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                  href={`/computers/${encodeURIComponent(selected)}`}
+                >
+                  Open page <ExternalLink size={13} />
+                </Link>
+              )}
+            </div>
+          </div>
+          {outsideFilter && (
+            <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-xs">
+              Outside the current filter
+              <button
+                className="cursor-pointer text-primary"
+                onClick={() => {
+                  setQuery("");
+                  void setParams({ view: null, device: selected });
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+          {selected ? (
+            <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
+              <Device id={selected} />
+            </div>
+          ) : (
+            <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
+              Select a computer to inspect it.
             </div>
           )}
         </section>
       </div>
+      <FleetSummary now={now} />
     </div>
+  );
+}
+
+function ComputerList({
+  rows,
+  selected,
+  select,
+}: {
+  rows: Row[];
+  selected?: string;
+  select: (id: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const list = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => ref.current,
+    estimateSize: () => 62,
+    getItemKey: (index) => rows[index].computer.id,
+    overscan: 5,
+  });
+  const active = rows.findIndex((row) => row.computer.id === selected);
+  useEffect(() => {
+    if (active >= 0) list.scrollToIndex(active, { align: "auto" });
+  }, [active, list]);
+  return (
+    <div
+      id="fleet-results"
+      role="listbox"
+      aria-label="Computers"
+      tabIndex={0}
+      ref={ref}
+      aria-activedescendant={active >= 0 ? `computer-${active}` : undefined}
+      className="min-h-0 flex-1 overflow-auto p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const index = Math.max(0, Math.min(rows.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+        select(rows[index].computer.id);
+      }}
+    >
+      <div className="relative" style={{ height: list.getTotalSize() }}>
+        {list.getVirtualItems().map(({ index, start, key }) => {
+          const { computer, seen, online, update } = rows[index];
+          return (
+            <div
+              key={key}
+              role="option"
+              aria-selected={selected === computer.id}
+              aria-setsize={rows.length}
+              aria-posinset={index + 1}
+              id={`computer-${index}`}
+              onClick={() => {
+                ref.current?.focus({ preventScroll: true });
+                select(computer.id);
+              }}
+              style={{ transform: `translateY(${start}px)` }}
+              className="absolute inset-x-0 top-0 flex h-[60px] cursor-pointer items-center gap-3 rounded-lg px-3 hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground"
+            >
+              <span className="relative shrink-0">
+                <Monitor size={19} strokeWidth={1.6} />
+                <span
+                  className={cn(
+                    "absolute -right-0.5 bottom-0 size-2 rounded-full ring-2 ring-card",
+                    online ? "bg-emerald-500" : "bg-zinc-400",
+                  )}
+                />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium">
+                  {computer.name || "Unnamed computer"}
+                </span>
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                  {computer.loginUser || computer.ip || computer.os || "No user"}
+                </span>
+              </span>
+              {update && (
+                <span title="Client version differs from the active release">
+                  <CircleArrowUp size={14} className="text-warning" />
+                  <span className="sr-only">Update needed</span>
+                </span>
+              )}
+              <span className="text-right text-[11px] tabular-nums text-muted-foreground">
+                <span className="sr-only">{online ? "Online" : "Offline"}</span>
+                {seen ? relativeTime(seen) : "Never"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Device({ id }: { id: string }) {
+  // Scanning a list should not fetch task histories for every previewed computer.
+  const [activity, setActivity] = useState(false);
+  const detail = useComputerDetailTab(id, useComputerTasks(id, activity));
+  return <ComputerDetailTabs detail={detail} onActivity={() => setActivity(true)} />;
+}
+
+function FleetSummary({ now }: { now: number }) {
+  const apps = useApps();
+  const groups = useStaticGroups();
+  const dynamic = useDynamicGroups();
+  const keys = useEnrollmentTokens();
+  const active = keys?.filter(
+    (key) =>
+      !key.disabled &&
+      (key.remainingUses === -1 || key.remainingUses > 0) &&
+      (!key.expiresAt || key.expiresAt > now),
+  ).length;
+  return (
+    <footer className="flex min-h-9 flex-wrap items-center gap-x-4 px-2 text-xs tabular-nums text-muted-foreground">
+      {apps && (
+        <Link href="/apps" className="hover:text-foreground">
+          {apps.length} apps · {apps.reduce((sum, app) => sum + app.installedCount, 0)} installs
+        </Link>
+      )}
+      {groups && dynamic && (
+        <Link href="/groups" className="hover:text-foreground">
+          {groups.length} static · {dynamic.length} dynamic groups
+        </Link>
+      )}
+      {keys && (
+        <Link href="/keys" className="hidden hover:text-foreground sm:inline">
+          {active} of {keys.length} keys active
+        </Link>
+      )}
+      <Link href="/apps/create" className="ml-auto hidden items-center gap-1 hover:text-foreground sm:flex">
+        <Plus size={13} />
+        Create app
+      </Link>
+    </footer>
+  );
+}
+
+function FirstComputer() {
+  return (
+    <section className="workspace-pane mx-2 mb-2 grid flex-1 place-items-center overflow-auto p-6 md:ml-0">
+      <div className="max-w-[440px] py-10">
+        <div className="mb-9 w-36 rounded-lg border-[5px] border-zinc-800 bg-[url(/ribbons.svg)] bg-cover shadow-sm aspect-[1.6] relative before:absolute before:top-full before:left-1/2 before:h-5 before:w-6 before:-translate-x-1/2 before:bg-gradient-to-b before:from-zinc-600 before:to-zinc-300 after:absolute after:top-[calc(100%+20px)] after:left-1/2 after:h-1 after:w-16 after:-translate-x-1/2 after:rounded-full after:bg-zinc-400" />
+        <h1 className="text-2xl font-semibold tracking-tight">Connect your first computer</h1>
+        <ol className="my-6 grid list-decimal gap-3 pl-5 text-sm leading-6 text-muted-foreground">
+          <li>Create an enrollment key and copy it.</li>
+          <li>
+            Install the{" "}
+            <a
+              href="https://github.com/fleetctrl/fleetctrl-client/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary underline underline-offset-2"
+            >
+              FleetCtrl client
+            </a>{" "}
+            on Windows and use the key to enroll the computer.
+          </li>
+          <li>Check for the computer here after its first connection.</li>
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <KeyCreateDialog>
+            <Button>
+              <KeyRound />
+              Create enrollment key
+            </Button>
+          </KeyCreateDialog>
+          <Button variant="outline" asChild>
+            <Link href="/keys">Manage keys</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

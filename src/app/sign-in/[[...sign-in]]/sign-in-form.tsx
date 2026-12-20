@@ -142,12 +142,9 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
 
     return (
         <div className="w-full">
-            <h1 className="text-4xl font-semibold tracking-[-0.045em]">
-                {signingIn ? "Welcome back" : "Create account"}
+            <h1 className="mb-6 text-[22px] font-semibold tracking-tight">
+                {signingIn ? "Sign in to FleetCtrl" : "Create account"}
             </h1>
-            <p className="mt-2 mb-9 text-muted-foreground">
-                {signingIn ? "Sign in to your FleetCtrl account." : "Get started with FleetCtrl."}
-            </p>
             <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5">
                     {fields.map(({ name, label, icon: Icon, placeholder, autoComplete }) => {
@@ -164,11 +161,11 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
                                         <div className="relative">
                                             <Icon
                                                 aria-hidden
-                                                className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-muted-foreground"
+                                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                                             />
                                             <FormControl>
                                                 <Input
-                                                    className="h-12 rounded-md bg-transparent pr-11 pl-11 shadow-xs placeholder:text-muted-foreground/85"
+                                                    className="h-10 rounded-md bg-transparent pr-10 pl-10 shadow-xs placeholder:text-muted-foreground/85"
                                                     type={
                                                         password && !showPassword
                                                             ? "password"
@@ -206,7 +203,7 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
                     )}
                     <Button
                         type="submit"
-                        className="mt-2 h-12 w-full rounded-md bg-[#d9450f] text-[15px] font-semibold text-white hover:bg-[#bd3909]"
+                        className="mt-1 h-10 w-full rounded-md font-semibold"
                         disabled={isSubmitting}
                     >
                         {isSubmitting ? (
@@ -224,7 +221,7 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
                 </form>
             </Form>
             {allowRegistration && (
-                <p className="mt-7 text-center text-sm text-muted-foreground">
+                <p className="mt-5 text-center text-[13px] text-muted-foreground">
                     {signingIn ? "Don’t have an account?" : "Already have an account?"}{" "}
                     <button
                         type="button"

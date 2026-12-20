@@ -1,27 +1,11 @@
-"use server";
-import PageWrapper from "@/components/page-wrapper";
+import { SiteHeader } from "@/components/site-header";
 import { DashboardContent } from "@/features/dashboard/ui";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-} from "@/components/ui/breadcrumb";
 
-export default async function Dashboard() {
+export default function Dashboard() {
   return (
-    <PageWrapper
-      siteHeader={
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbPage>Dashboard</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-      }
-    >
+    <div className="flex h-dvh min-w-0 flex-col">
+      <SiteHeader page="Fleet" />
       <DashboardContent />
-    </PageWrapper>
+    </div>
   );
 }

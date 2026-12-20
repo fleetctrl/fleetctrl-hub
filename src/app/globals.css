@@ -3,34 +3,34 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: #f7f7f8;
-  --foreground: #191b20;
+  --background: #eeeef4;
+  --foreground: #212129;
   --card: #ffffff;
   --popover: #ffffff;
-  --primary: #c6400e;
+  --primary: #4752c4;
   --primary-foreground: #ffffff;
-  --secondary: #efeff1;
-  --muted: #f6f6f7;
-  --muted-foreground: #646872;
-  --accent: #ffede4;
-  --accent-foreground: #aa350b;
+  --secondary: #e7e7ee;
+  --muted: #f7f7fa;
+  --muted-foreground: #686875;
+  --accent: #e9eaff;
+  --accent-foreground: #3542ae;
   --destructive: #be243b;
   --destructive-foreground: #ffffff;
   --success: #087556;
   --warning: #97500a;
-  --border: #e4e4e7;
-  --input: #d3d4d9;
-  --ring: #ff682d;
-  --chart-1: #ff6424;
+  --border: #e3e3ea;
+  --input: #cfcfd9;
+  --ring: #757cec;
+  --chart-1: #515aca;
   --chart-2: #577adc;
   --chart-3: #10ae80;
   --chart-4: #eea133;
   --chart-5: #9873e6;
-  --sidebar-foreground: #51545d;
+  --sidebar-foreground: #474751;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: serif;
-  --font-mono: ui-monospace, monospace;
-  --radius: 0.625rem;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius: 0.5rem;
   --shadow-x: 0px;
   --shadow-y: 1px;
   --shadow-blur: 2px;
@@ -50,22 +50,22 @@
 }
 
 .dark {
-  --background: #101115;
-  --foreground: #f7f7f8;
-  --card: #191b20;
+  --background: #17171b;
+  --foreground: #efeff4;
+  --card: #212129;
   --popover: #202228;
-  --primary: #ff8855;
-  --primary-foreground: #21130d;
+  --primary: #a5acff;
+  --primary-foreground: #16182a;
   --secondary: #2a2c33;
   --muted: #212329;
   --muted-foreground: #a4a8b3;
-  --accent: #39251f;
-  --accent-foreground: #ff9869;
+  --accent: #323451;
+  --accent-foreground: #c4c8ff;
   --destructive: #fa6476;
   --destructive-foreground: #181519;
   --success: #58dfb5;
   --warning: #ffc073;
-  --border: #303238;
+  --border: #35353f;
   --input: #41434b;
   --sidebar-foreground: #c4c6cf;
   --shadow-x: 0px;
@@ -88,12 +88,12 @@
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
-  --sidebar: var(--card);
+  --sidebar: var(--background);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--accent);
+  --sidebar-accent: var(--card);
   --sidebar-accent-foreground: var(--accent-foreground);
-  --sidebar-border: var(--border);
+  --sidebar-border: transparent;
   --sidebar-ring: var(--ring);
 }
 
@@ -167,5 +167,12 @@
     @apply bg-background text-foreground font-sans antialiased;
     letter-spacing: var(--tracking-normal);
     font-feature-settings: "ss01";
+  }
+}
+
+@layer components {
+  .workspace-pane {
+    @apply min-w-0 overflow-hidden rounded-xl border bg-card;
+    box-shadow: 0 1px 3px #19193408, 0 3px 12px #19193403;
   }
 }

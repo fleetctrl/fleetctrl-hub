@@ -2,7 +2,8 @@
 
 import { hc } from "hono/client";
 import { call } from "@/lib/api/call";
-import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { useApiMutation } from "@/lib/api/hooks";
 import type { TasksAdminRoutes } from "../server/admin.routes";
 
 const client = hc<TasksAdminRoutes>("/api/admin/tasks");
@@ -12,9 +13,15 @@ export const taskKeys = {
 };
 
 /** Tasks of one computer and a creator for new ones (the computer page's activity tab). */
-export function useComputerTasks(computerId: string) {
-    const tasks = useApiQuery([...taskKeys.all, "computer", computerId], () =>
-        call(client.computer[":computerId"].$get({ param: { computerId } })));
+export function useComputerTasks(computerId: string, enabled = true) {
+    const { data: tasks } = useQuery({
+        enabled,
+        queryKey: [...taskKeys.all, "computer", computerId],
+        queryFn: () => call(client.computer[":computerId"].$get({ param: { computerId } })),
+        refetchInterval: query => query.state.data?.some(task =>
+            task.status === "PENDING" || task.status === "IN_PROGRESS") ? 10000 : false,
+        throwOnError: (_error, query) => query.state.data === undefined,
+    });
     const createTask = useApiMutation((args: {
         computerId: string;
         taskType: "SET_PASSWD" | "SET_NETWORK_STRING";

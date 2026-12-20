@@ -10,6 +10,7 @@ const client = hc<ComputersAdminRoutes>(computersApiBase);
 
 export const computerKeys = {
     all: ["computers"] as const,
+    list: ["computers", "list"] as const,
 };
 
 export type ComputerListItem = InferResponseType<typeof client.all.$get>[number];
@@ -17,7 +18,7 @@ export type ComputerDetail = NonNullable<InferResponseType<(typeof client)[":id"
 
 /** Every computer (dashboard). */
 export function useComputers() {
-    return useApiQuery([...computerKeys.all, "list"], () => call(client.all.$get()));
+    return useApiQuery(computerKeys.list, () => call(client.all.$get()));
 }
 
 export function useComputersPaginated(

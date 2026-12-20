@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore, type PropsWithChildren } from "react";
 import { useCurrentTime } from "@/hooks/use-current-time";
 import { presenceEventSchema } from "../contract";
-import { computerKeys, computersApiBase } from "./api";
+import { computerKeys, computersApiBase, type ComputerListItem } from "./api";
 
 /** A computer counts as online when it was seen within this window. */
 export const ONLINE_WINDOW = 5 * 60 * 1000;
@@ -41,7 +41,19 @@ export function ComputerPresenceProvider({ children }: PropsWithChildren) {
         source.addEventListener("presence", (event) => {
             try {
                 const parsed = presenceEventSchema.safeParse(JSON.parse(event.data));
-                if (parsed.success) applyUpdates(parsed.data);
+                if (!parsed.success) return;
+                const newIds = parsed.data.filter(update => !latest.has(update.id));
+                applyUpdates(parsed.data);
+                if (newIds.length) {
+                    // A first check-in can belong to a machine enrolled while the fleet is open.
+                    const list = queryClient.getQueryData<ComputerListItem[]>(computerKeys.list);
+                    if (list) {
+                        const known = new Set(list.map(computer => computer.id));
+                        if (newIds.some(update => !known.has(update.id))) {
+                            void queryClient.invalidateQueries({ queryKey: computerKeys.list });
+                        }
+                    }
+                }
             } catch {
                 // malformed event; the next refetch corrects the state
             }

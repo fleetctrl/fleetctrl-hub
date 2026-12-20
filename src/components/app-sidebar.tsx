@@ -1,27 +1,15 @@
 "use client";
 
+import { PinnedComputers } from "@/features/dashboard/ui";
 import Link from "next/link";
-import {
-  Boxes,
-  KeyRound,
-  LayoutDashboard,
-  Monitor,
-  RefreshCw,
-  Users,
-} from "lucide-react";
+import { Boxes, KeyRound, Columns2, Monitor, RefreshCw, Users } from "lucide-react";
 import { NavMain } from "@/components/nav-main";
 import { NavUser } from "@/components/nav-user";
 import { Wordmark } from "@/components/wordmark";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-  useSidebar,
-} from "@/components/ui/sidebar";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, useSidebar } from "@/components/ui/sidebar";
 
 const workspace = [
-  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+  { title: "Fleet", url: "/dashboard", icon: Columns2 },
   { title: "Computers", url: "/computers", icon: Monitor },
   { title: "Groups", url: "/groups", icon: Users },
   { title: "Apps", url: "/apps", icon: Boxes },
@@ -36,20 +24,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { setOpenMobile } = useSidebar();
   return (
     <Sidebar collapsible="offcanvas" {...props}>
-      <SidebarHeader className="h-20 justify-center px-6">
-        <Link
-          className="flex w-fit"
-          href="/dashboard"
-          onClick={() => setOpenMobile(false)}
-        >
+      <SidebarHeader className="h-14 justify-center px-5">
+        <Link className="flex w-fit" href="/dashboard" onClick={() => setOpenMobile(false)}>
           <Wordmark />
         </Link>
       </SidebarHeader>
-      <SidebarContent className="gap-7 px-3 pt-3">
+      <SidebarContent className="gap-5 px-2 pt-2">
         <NavMain label="Workspace" items={workspace} />
         <NavMain label="Management" items={management} />
+        <PinnedComputers />
       </SidebarContent>
-      <SidebarFooter className="border-t p-3">
+      <SidebarFooter className="px-2 pb-3">
         <NavUser />
       </SidebarFooter>
     </Sidebar>

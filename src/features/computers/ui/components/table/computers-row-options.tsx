@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { copyConnection } from "../../clipboard";
 import { useRemoveComputer } from "../../api";
 import { useState } from "react";
 import {
@@ -35,21 +36,6 @@ export default function ComputersRowOptions({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const deleteComputer = useRemoveComputer();
 
-  async function handleCopy() {
-    const connectionString = `"C:\\Program Files\\RustDesk\\RustDesk.exe" --connect ${rustdeskId}`;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(connectionString);
-        toast.success("Copied successfully");
-      } else {
-        toast.error("Copy failed");
-      }
-    } catch (error) {
-      console.error(error);
-      toast.error("Copy failed");
-    }
-  }
-
   async function handleDelete() {
     try {
       await deleteComputer({ id: computerId });
@@ -73,8 +59,8 @@ export default function ComputersRowOptions({
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleCopy}>
-            Connection string
+          <DropdownMenuItem disabled={!rustdeskId} onClick={() => rustdeskId && copyConnection(rustdeskId)}>
+            Copy RustDesk command
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

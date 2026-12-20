@@ -23,10 +23,10 @@ export function NavMain({
   const { setOpenMobile } = useSidebar();
   return (
     <SidebarGroup className="p-0">
-      <SidebarGroupLabel className="mb-1 px-3 text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
+      <SidebarGroupLabel className="px-3 text-xs font-medium text-muted-foreground">
         {label}
       </SidebarGroupLabel>
-      <SidebarMenu className="gap-1">
+      <SidebarMenu className="gap-0.5">
         {items.map((item) => {
           const active =
             pathname === item.url || pathname.startsWith(item.url + "/");
@@ -35,7 +35,7 @@ export function NavMain({
               <SidebarMenuButton
                 asChild
                 isActive={active}
-                className="h-11 gap-3 px-3 font-medium data-[active=true]:font-semibold [&>svg]:size-[18px]"
+                className="h-9 gap-2.5 px-3 text-[13px] data-[active=true]:shadow-xs [&>svg]:size-4"
               >
                 <Link
                   href={item.url}

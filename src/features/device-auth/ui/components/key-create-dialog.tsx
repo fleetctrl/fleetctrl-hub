@@ -1,436 +1,190 @@
 "use client";
 
-import { PageHeading } from "@/components/page-heading";
+import { useState, type ReactElement } from "react";
+import { Check, Copy, KeyRound } from "lucide-react";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
+  Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { Label } from "@/components/ui/label";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Dialog } from "@/components/ui/dialog";
-import { ChevronDownIcon, Copy, Check } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import z from "zod";
-import { toast } from "sonner";
-import { useRouter } from "next/navigation";
 import { useCreateEnrollmentToken } from "../api";
 
-const createNewKeySchema = z.object({
-  name: z.string().min(1, { message: "Key name is required" }),
-  expires_at: z.string().refine(
-    (val) => {
-      const t = Date.parse(val);
-      return Number.isFinite(t) && t >= Date.now();
-    },
-    { message: "Expiration must be in the future" },
-  ),
-  remaining_uses: z.coerce
-    .number({ message: "Must be a number" })
-    .int({ message: "Must be an integer" })
-    .refine((n) => n === -1 || n >= 0, {
-      message: "Use -1 for unlimited or a non-negative number",
-    }),
-});
-type CreateNewKeyFormRaw = z.input<typeof createNewKeySchema>;
-
-export default function KeyCreateDialog() {
-  const router = useRouter();
-  const createToken = useCreateEnrollmentToken();
-
+export default function KeyCreateDialog({ children }: { children: ReactElement }) {
   const [open, setOpen] = useState(false);
-  const [openCalendar, setOpenCalendar] = useState(false);
-  const [date, setDate] = useState<Date | undefined>(
-    new Date(Date.now() + 24 * 60 * 60 * 1000),
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!pending) setOpen(value);
+      }}
+    >
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent showCloseButton={!pending} className="sm:max-w-[430px]">
+        {open && <NewKey pending={pending} setPending={setPending} close={() => setOpen(false)} />}
+      </DialogContent>
+    </Dialog>
   );
-  const [time, setTime] = useState<string>(() => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(
-      now.getSeconds(),
-    )}`;
-  });
-  const [usesText, setUsesText] = useState<string>("1");
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+}
+
+function NewKey({
+  pending,
+  setPending,
+  close,
+}: {
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+  close: () => void;
+}) {
+  const create = useCreateEnrollmentToken();
+  const [token, setToken] = useState("");
+  const [unlimited, setUnlimited] = useState(false);
+  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  // no local state for uses; rely on RHF
+  const [defaultExpiry] = useState(() => format(Date.now() + 86400000, "yyyy-MM-dd'T'HH:mm:ss"));
 
-  const form = useForm<CreateNewKeyFormRaw>({
-    resolver: zodResolver(createNewKeySchema),
-    defaultValues: {
-      name: "",
-      expires_at: date?.toISOString(),
-      remaining_uses: 1,
-    },
-  });
-
-  useEffect(() => {
-    router.refresh();
-  }, [open, setOpen, router]);
-
-  async function onSubmit(values: CreateNewKeyFormRaw) {
-    try {
-      const result = await createToken({
-        name: values.name,
-        expiresAt: new Date(values.expires_at).getTime(),
-        remainingUses: Number.parseInt(
-          values?.remaining_uses?.toString() || "1",
-        ),
-      });
-      setGeneratedToken(result.token);
-      toast.success("Generated token");
-      setOpen(false);
-      setTokenDialogOpen(true);
-      setCopied(false);
-      form.reset();
-    } catch {
-      toast.error("Unable to generate token");
-    }
-  }
+  if (token)
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Enrollment key created</DialogTitle>
+          <DialogDescription>
+            Copy this key now. Use it when setting up the FleetCtrl client on Windows.
+          </DialogDescription>
+        </DialogHeader>
+        <Input
+          aria-label="Enrollment key"
+          readOnly
+          className="font-mono"
+          value={token}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>
+            Done
+          </Button>
+          <Button
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(token);
+                setCopied(true);
+                setError("");
+              } catch {
+                setError("Select the key above and copy it manually.");
+              }
+            }}
+          >
+            {copied ? (
+              <>
+                <Check />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy />
+                Copy key
+              </>
+            )}
+          </Button>
+        </DialogFooter>
+      </>
+    );
 
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <PageHeading title="Enrollment keys" description="Create and manage keys for enrolling computers.">
-          <DialogTrigger asChild>
-            <Button>Create enrollment key</Button>
-          </DialogTrigger>
-        </PageHeading>
-
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create Enrollment Key</DialogTitle>
-            <DialogDescription asChild>
-              <Form {...form}>
-                <form
-                  onSubmit={form.handleSubmit(onSubmit)}
-                  className="space-y-4"
-                >
-                  {/* Name */}
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Name</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="text"
-                            value={field.value}
-                            onChange={field.onChange}
-                            onBlur={field.onBlur}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {/* remaining uses */}
-                  <FormField
-                    control={form.control}
-                    name="remaining_uses"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Uses</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="-?[0-9]*"
-                            placeholder="e.g. 5 or -1"
-                            value={usesText}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              // Allow only optional leading '-' and digits
-                              if (/^-?\d*$/.test(v)) {
-                                setUsesText(v);
-                                if (v !== "" && v !== "-") {
-                                  field.onChange(Number(v));
-                                }
-                              }
-                            }}
-                            onBlur={(e) => {
-                              field.onBlur();
-                              let v = e.target.value;
-                              if (v === "" || v === "-") {
-                                v = "0";
-                              }
-                              const n = Number(v);
-                              setUsesText(String(n));
-                              field.onChange(n);
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {/* Expires at */}
-                  <FormField
-                    control={form.control}
-                    name="expires_at"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Expires At</FormLabel>
-                        <div className="flex items-center gap-4">
-                          {/* Hidden field bound to RHF */}
-                          <FormControl>
-                            <Input
-                              type="text"
-                              className="hidden"
-                              value={field.value}
-                              onChange={field.onChange}
-                              onBlur={field.onBlur}
-                            />
-                          </FormControl>
-                          {/* Date */}
-                          <div className="flex flex-col gap-2">
-                            <Label htmlFor="expires-date" className="px-1">
-                              Date
-                            </Label>
-                            <Popover
-                              open={openCalendar}
-                              onOpenChange={setOpenCalendar}
-                            >
-                              <PopoverTrigger asChild>
-                                <Button
-                                  variant="outline"
-                                  id="expires-date"
-                                  className="w-32 justify-between font-normal"
-                                >
-                                  {date
-                                    ? date.toLocaleDateString()
-                                    : "Select date"}
-                                  <ChevronDownIcon />
-                                </Button>
-                              </PopoverTrigger>
-                              <PopoverContent
-                                className="w-auto overflow-hidden p-0"
-                                align="start"
-                              >
-                                <Calendar
-                                  mode="single"
-                                  selected={date}
-                                  captionLayout="dropdown"
-                                  fromYear={new Date().getFullYear()}
-                                  toYear={2099}
-                                  disabled={(d) =>
-                                    d <
-                                    new Date(new Date().setHours(0, 0, 0, 0))
-                                  }
-                                  onSelect={(d) => {
-                                    setOpenCalendar(false);
-                                    if (!d) return;
-                                    const [hh = "00", mm = "00", ss = "00"] =
-                                      time.split(":");
-                                    const combined = new Date(
-                                      d.getFullYear(),
-                                      d.getMonth(),
-                                      d.getDate(),
-                                      Number(hh),
-                                      Number(mm),
-                                      Number(ss),
-                                    );
-                                    // If today, clamp to now
-                                    const now = new Date();
-                                    const todayStart = new Date(
-                                      now.getFullYear(),
-                                      now.getMonth(),
-                                      now.getDate(),
-                                    );
-                                    if (
-                                      combined >= todayStart &&
-                                      combined < now
-                                    ) {
-                                      const pad = (n: number) =>
-                                        String(n).padStart(2, "0");
-                                      const nowStr = `${pad(
-                                        now.getHours(),
-                                      )}:${pad(now.getMinutes())}:${pad(
-                                        now.getSeconds(),
-                                      )}`;
-                                      setTime(nowStr);
-                                      const fixed = new Date(
-                                        d.getFullYear(),
-                                        d.getMonth(),
-                                        d.getDate(),
-                                        now.getHours(),
-                                        now.getMinutes(),
-                                        now.getSeconds(),
-                                      );
-                                      setDate(fixed);
-                                      field.onChange(fixed.toISOString());
-                                      return;
-                                    }
-                                    setDate(combined);
-                                    field.onChange(combined.toISOString());
-                                  }}
-                                />
-                              </PopoverContent>
-                            </Popover>
-                          </div>
-                          {/* Time */}
-                          <div className="flex flex-col gap-2">
-                            <Label htmlFor="expires-time" className="px-1">
-                              Time
-                            </Label>
-                            <Input
-                              type="time"
-                              id="expires-time"
-                              step="1"
-                              value={time}
-                              min={
-                                date &&
-                                new Date(
-                                  date.getFullYear(),
-                                  date.getMonth(),
-                                  date.getDate(),
-                                ).getTime() ===
-                                  new Date(
-                                    new Date().setHours(0, 0, 0, 0),
-                                  ).getTime()
-                                  ? (() => {
-                                      const n = new Date();
-                                      const p = (x: number) =>
-                                        String(x).padStart(2, "0");
-                                      return `${p(n.getHours())}:${p(
-                                        n.getMinutes(),
-                                      )}:${p(n.getSeconds())}`;
-                                    })()
-                                  : undefined
-                              }
-                              onChange={(e) => {
-                                let val = e.target.value;
-                                const now = new Date();
-                                const pad = (n: number) =>
-                                  String(n).padStart(2, "0");
-                                const nowStr = `${pad(now.getHours())}:${pad(
-                                  now.getMinutes(),
-                                )}:${pad(now.getSeconds())}`;
-                                if (date) {
-                                  const isToday =
-                                    new Date(
-                                      date.getFullYear(),
-                                      date.getMonth(),
-                                      date.getDate(),
-                                    ).getTime() ===
-                                    new Date(
-                                      new Date().setHours(0, 0, 0, 0),
-                                    ).getTime();
-                                  if (isToday && val < nowStr) {
-                                    val = nowStr;
-                                  }
-                                  setTime(val);
-                                  const [hh = "00", mm = "00", ss = "00"] =
-                                    val.split(":");
-                                  const next = new Date(
-                                    date.getFullYear(),
-                                    date.getMonth(),
-                                    date.getDate(),
-                                    Number(hh),
-                                    Number(mm),
-                                    Number(ss),
-                                  );
-                                  setDate(next);
-                                  field.onChange(next.toISOString());
-                                } else {
-                                  setTime(val);
-                                }
-                              }}
-                              className="bg-background appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
-                            />
-                          </div>
-                        </div>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <Button type="submit" className="w-full">
-                    Create Enrollment Key
-                  </Button>
-                </form>
-              </Form>
-            </DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
-      {/* Enrollment token dialog */}
-      <Dialog
-        open={tokenDialogOpen}
-        onOpenChange={(v) => {
-          setTokenDialogOpen(v);
-          if (!v) {
-            setGeneratedToken(null);
-            setCopied(false);
+      <DialogHeader>
+        <DialogTitle>Create enrollment key</DialogTitle>
+        <DialogDescription>
+          Allow a Windows computer to join this fleet. The default key works once and expires in 24 hours.
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        className="grid gap-5"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (pending) return;
+          const data = new FormData(event.currentTarget);
+          const name = String(data.get("name")).trim();
+          const expiresAt = new Date(String(data.get("expiry"))).getTime();
+          if (!name) return setError("Enter a key name.");
+          if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
+            return setError("Choose a future expiration date.");
+          setError("");
+          setPending(true);
+          try {
+            const result = await create({
+              name,
+              expiresAt,
+              remainingUses: unlimited ? -1 : Number(data.get("uses")),
+            });
+            setToken(result.token);
+          } catch {
+            setError("Could not create this key. Try again.");
+          } finally {
+            setPending(false);
           }
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Enrollment Token</DialogTitle>
-            <DialogDescription>
-              Token was created successfully. Click the button below to copy it.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex items-center gap-2">
+        <Label className="grid gap-2">
+          Key name
+          <Input name="name" required placeholder="e.g. Reception PC" autoComplete="off" />
+        </Label>
+        <div className="flex items-end gap-4">
+          <Label className="grid gap-2">
+            Allowed uses
             <Input
-              type="text"
-              readOnly
-              value={generatedToken ?? ""}
-              onFocus={(e) => e.currentTarget.select()}
-              className="font-mono"
+              className="w-28"
+              name="uses"
+              type="number"
+              defaultValue="1"
+              min="1"
+              max="2147483647"
+              required
+              disabled={unlimited}
             />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={async () => {
-                if (!generatedToken) return;
-                try {
-                  await navigator.clipboard.writeText(generatedToken);
-                  setCopied(true);
-                  toast.success("Token copied to clipboard");
-                  setTimeout(() => setCopied(false), 2000);
-                } catch (error) {
-                  console.error(error);
-                  toast.error("Copy failed");
-                }
-              }}
-            >
-              {copied ? (
-                <Check className="size-4" />
-              ) : (
-                <Copy className="size-4" />
-              )}
-            </Button>
-          </div>
-          <div className="flex justify-end">
-            <Button type="button" onClick={() => setTokenDialogOpen(false)}>
-              Close
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+          </Label>
+          <Label className="mb-2 flex items-center gap-2">
+            <input
+              className="size-4 accent-primary"
+              type="checkbox"
+              checked={unlimited}
+              onChange={(event) => setUnlimited(event.target.checked)}
+            />
+            Unlimited
+          </Label>
+        </div>
+        <Label className="grid min-w-0 gap-2">
+          Expires at (local time)
+          <Input type="datetime-local" name="expiry" step="1" required defaultValue={defaultExpiry} />
+        </Label>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" disabled={pending} variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            <KeyRound />
+            {pending ? "Creating…" : "Create key"}
+          </Button>
+        </DialogFooter>
+      </form>
     </>
   );
 }

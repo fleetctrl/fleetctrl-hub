@@ -1,1 +1,1 @@
-export const globalMetaTitle = "FleetCTRL";
+export const globalMetaTitle = "FleetCtrl";

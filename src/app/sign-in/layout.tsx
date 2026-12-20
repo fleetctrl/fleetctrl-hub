@@ -13,28 +13,16 @@ export default function SignInLayout({
   children: React.ReactNode;
 }) {
   return (
-    <main className="grid min-h-svh bg-card lg:grid-cols-2 lg:p-4">
-      <div className="flex flex-col px-6 py-6 sm:px-10 lg:pr-14">
-        <header className="flex items-center justify-between">
+    <main className="grid min-h-svh place-items-center bg-[url(/ribbons.svg)] bg-cover bg-center px-4 py-10 dark:bg-blend-multiply dark:bg-[#797c9c]">
+      <section className="w-full max-w-[390px] rounded-[20px] border border-white/50 bg-card/95 p-1.5 shadow-[0_20px_70px_-12px_#19236955,0_1px_4px_#23224c21] dark:border-white/10">
+        <header className="flex items-center justify-between py-1.5 pr-2 pl-4">
           <Wordmark />
           <ThemeSwitcher />
         </header>
-        <div className="mx-auto flex w-full max-w-[390px] flex-1 items-center pt-12 pb-20">
+        <div className="grid min-h-80 place-items-center rounded-[14px] border bg-card px-6 py-7 shadow-xs sm:px-7">
           {children}
         </div>
-      </div>
-      <aside className="relative hidden min-h-[620px] flex-col items-center justify-center overflow-hidden rounded-3xl bg-[#111217] text-white lg:flex">
-        <div className="absolute inset-0 bg-[url(/isometric-grid.svg)] [mask-image:radial-gradient(ellipse_at_50%_42%,black_25%,transparent_78%)]" />
-        <div className="relative w-full max-w-[min(94vh,960px)] aspect-[760/620] bg-[url(/fleet.svg)] bg-contain bg-center bg-no-repeat" />
-        <div className="relative px-10 text-center">
-          <h2 className="text-[clamp(1.75rem,2.4vw,2.5rem)] font-semibold tracking-tight">
-            Your fleet, connected.
-          </h2>
-          <p className="mx-auto mt-3 max-w-sm text-base leading-relaxed text-[#b3b5bf]">
-            Manage computers, deploy apps, and track updates from one place.
-          </p>
-        </div>
-      </aside>
+      </section>
     </main>
   );
 }

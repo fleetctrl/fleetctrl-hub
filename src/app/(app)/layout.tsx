@@ -1,3 +1,4 @@
+import { PinProvider } from "@/features/dashboard/ui";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { cookies } from "next/headers";
@@ -9,22 +10,19 @@ export const metadata: Metadata = {
   title: `Dashboard - ${globalMetaTitle}`,
 };
 
-export default async function ProtectedLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   // proxy.ts redirects requests without a session cookie to /sign-in; the API enforces the real check.
   const cookieStore = await cookies();
-  const defaultOpen =
-    cookieStore.get("sidebar_state")?.value !== "false";
+  const defaultOpen = cookieStore.get("sidebar_state")?.value !== "false";
 
   return (
     <ComputerPresenceProvider>
-      <SidebarProvider defaultOpen={defaultOpen}>
-        <AppSidebar />
-        <SidebarInset>{children}</SidebarInset>
-      </SidebarProvider>
+      <PinProvider>
+        <SidebarProvider defaultOpen={defaultOpen}>
+          <AppSidebar />
+          <SidebarInset>{children}</SidebarInset>
+        </SidebarProvider>
+      </PinProvider>
     </ComputerPresenceProvider>
   );
 }
