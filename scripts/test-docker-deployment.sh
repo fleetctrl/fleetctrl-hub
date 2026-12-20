@@ -13,6 +13,7 @@ for tool in docker curl; do
 done
 
 # Compose gives shell variables priority over the test env file. Never mount installation data.
+unset COMPOSE_FILE
 unset POSTGRES_DATA_DIR RUSTFS_DATA_DIR DATABASE_URL POSTGRES_USER POSTGRES_DB RUSTFS_ACCESS_KEY
 unset RUSTFS_SERVER_DOMAINS S3_BUCKET API_URL PORT BIND_ADDRESS SITE_URL ALLOW_REGISTRATION
 unset TRUST_PROXY POSTGRES_PASSWORD RUSTFS_SECRET_KEY JWT_SECRET BETTER_AUTH_SECRET
@@ -84,8 +85,7 @@ compose() {
   docker compose \
     --project-name "${PROJECT_NAME}" \
     --env-file "${ENV_FILE}" \
-    -f "${DOCKER_DIR}/docker-compose.yml" \
-    -f "${DOCKER_DIR}/docker-compose.build.yml" \
+    --project-directory "${DOCKER_DIR}" \
     "$@"
 }
 
@@ -157,12 +157,17 @@ print_success_summary() {
 }
 
 write_env_file
+# Exercise the same automatic override discovery as docker compose up in a checkout.
+if ! compose config --images | grep -Fxq 'fleetctrl-hub:local'; then
+  echo "Expected the local FleetCtrl image in a source checkout" >&2
+  exit 1
+fi
 echo "Building FleetCtrl..."
 compose build fleetctrl
 STEP_BUILD="[x]"
 
 echo "Starting FleetCtrl, Postgres and RustFS..."
-compose up -d --wait --wait-timeout 180
+compose up -d --no-build --wait --wait-timeout 180
 STEP_DEPENDENCIES="[x]"
 STEP_DEPLOY="[x]"
 

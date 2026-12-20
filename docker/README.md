@@ -42,6 +42,9 @@ Keep the original public URL, `API_URL` and `JWT_SECRET` on upgrades so enrolled
 
 ## Updates
 
+The pull commands below apply to standalone installations using the published image.
+For a source checkout, use [local builds](#building-locally).
+
 Back up first. Review changes in the release's Compose file and example settings. Keep your existing `.env`
 and Compose project name so the same volumes are mounted.
 
@@ -101,12 +104,23 @@ Verify login, device check-ins and a file download before switching traffic.
 
 ## Building locally
 
+Inside a repository checkout, Compose loads `docker-compose.override.yml` automatically.
+It builds `fleetctrl-hub:local` from the checked-out source on startup, using cached layers
+when possible. This keeps the application and its settings on the same version even when
+the published `latest` image still requires Convex.
+
 From the repository's `docker/` directory, configure `.env` as above and run
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build --wait
+docker compose up -d --wait
+curl -fsS http://localhost:3000/api/health
 ```
 
-Use the same pair of files for subsequent local builds. For development with hot reload see the
-[development instructions](../README.md#running-development). From the repository root,
-`pnpm test:docker-build` builds the image and `pnpm test:docker-deployment` checks a fresh HTTP deployment.
+If an older image reports missing `NEXT_PUBLIC_CONVEX_*` settings, keep your current `.env`
+and volumes. With PostgreSQL and RustFS already healthy, run
+`docker compose up -d --no-deps --wait fleetctrl` to replace only the application.
+An explicit `-f docker-compose.yml` skips the override and selects the published image.
+
+For development with hot reload see the [development instructions](../README.md#running-development).
+From the repository root, `pnpm test:docker-build` builds the image and
+`pnpm test:docker-deployment` checks a fresh HTTP deployment.
