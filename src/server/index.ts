@@ -1,4 +1,6 @@
-import { serve } from "@hono/node-server";
+import { createServer as createHttpServer } from "node:http";
+import { isIP } from "node:net";
+import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
 import { createServer } from "./app";
 import { startJobs } from "./cron";
@@ -33,20 +35,48 @@ async function main() {
         auth: {
             secret: env.BETTER_AUTH_SECRET,
             siteUrl: env.SITE_URL,
-            trustedOrigins: [env.SITE_URL, env.NEXT_PUBLIC_SITE_URL].filter((origin) => origin !== undefined),
+            trustedOrigins: [env.SITE_URL],
             allowRegistration: env.ALLOW_REGISTRATION !== "false",
         },
     });
 
-    const server = serve({
-        fetch: app.fetch,
-        hostname: "0.0.0.0",
-        port: env.PORT,
-        // Installer uploads stream through this process and can take a while.
-        serverOptions: { requestTimeout: 60 * 60 * 1000 },
+    const api = getRequestListener((request, bindings) => {
+        // Better Auth uses X-Forwarded-For for rate limiting, even on direct HTTP connections.
+        if (new URL(request.url).pathname.startsWith("/auth/")) {
+            const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+            const peer = bindings.incoming.socket.remoteAddress;
+            if (peer && !(env.TRUST_PROXY && forwarded && isIP(forwarded))) {
+                request.headers.set("x-forwarded-for", peer);
+            }
+        }
+        return app.fetch(request, bindings);
+    }, { overrideGlobalObjects: false });
+    const dashboard = process.argv.includes("--dashboard")
+        ? (await import("next")).default({ dev: false, port: env.PORT, hostname: "0.0.0.0" })
+        : undefined;
+    await dashboard?.prepare();
+    const render = dashboard?.getRequestHandler();
+
+    // Dispatch before reading the body so uploads and SSE stream directly through Hono.
+    const server = createHttpServer({ requestTimeout: 60 * 60 * 1000 }, (req, res) => {
+        const url = req.url ?? "/";
+        if (render && /^\/api(?:[/?]|$)/.test(url)) {
+            // DPoP validation already includes /api in API_URL. Preserve the raw path and query.
+            const rest = url.slice(4);
+            req.url = rest.startsWith("/") ? rest : "/" + rest;
+        } else if (render && !/^\/auth(?:[/?]|$)/.test(url)) {
+            void render(req, res).catch((error) => {
+                console.error("[dashboard]", error);
+                if (!res.headersSent) res.writeHead(500);
+                res.end();
+            });
+            return;
+        }
+        void api(req, res);
     });
+    server.listen(env.PORT, "0.0.0.0");
     const cron = startJobs(db, jobs);
-    console.log(`FleetCtrl API listening on :${env.PORT}`);
+    console.log(`FleetCtrl listening on :${env.PORT}`);
 
     let stopping = false;
     const shutdown = async (signal: string) => {
@@ -55,6 +85,7 @@ async function main() {
         console.log(`${signal} received, shutting down`);
         cron.stop();
         server.close();
+        await dashboard?.close();
         await pubsub.close();
         await pool.end();
         process.exit(0);

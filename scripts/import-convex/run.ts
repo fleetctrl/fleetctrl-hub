@@ -282,7 +282,7 @@ export async function runImport(
             return { ...report, finishedAt: new Date().toISOString() };
         }
 
-        if (!report.preflight.migrationsApplied) throw new Error("Migrations are not applied to the target database (run db-migrate first)");
+        if (!report.preflight.migrationsApplied) throw new Error("Migrations are not applied to the target database (run docker compose run --rm fleetctrl node dist/api/migrate.js first)");
         if (!report.preflight.targetEmpty) {
             throw new Error(`The target database is not empty (${report.preflight.nonEmptyTables.join(", ")}); the importer never merges`);
         }

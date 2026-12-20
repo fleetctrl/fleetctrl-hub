@@ -57,7 +57,7 @@ pnpm dev       # dashboard on http://localhost:3000
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Next.js forwards `/api/*` and `/auth/*` to the API, so the
-browser stays on one origin as it does behind Caddy in production. A device can use `http://localhost:3000/api`
+browser stays on one origin as it does in production. A device can use `http://localhost:3000/api`
 as its server URL.
 
 Other commands:
@@ -67,48 +67,35 @@ Other commands:
 - `pnpm db:generate`: generate a SQL migration in `drizzle/` after changing a `schema.ts`.
 - `pnpm lint`: includes the `feature-boundaries` rule; see `CLAUDE.md` for the code organization.
 
-## Docker Production Setup
+## Docker deployment
 
-For a production-style Docker deployment you do not need to clone the whole repository. Run the bootstrap script over `curl`; it downloads the required files and prints the setup command to run next.
+FleetCtrl runs the dashboard, Hono API and background jobs in one Node.js process. Compose also starts
+PostgreSQL and RustFS on the private network. Only the application's HTTP port is published.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/install.sh | bash
-```
-
-Notes:
-
-- The script creates a `fleetctrl-hub` directory in your current location and downloads the required files into it.
-- It saves `docker-compose.production.yml` as `docker-compose.yml`, because `manage.sh` uses `docker compose` without an explicit `-f` flag.
-- It downloads both `Caddyfile.proxy` and `Caddyfile.standalone`; the setup script selects the correct one based on your answers.
-
-Then run:
+For a **new installation**, download the two files from the same release as your image or use the files from the default branch below.
 
 ```bash
-cd fleetctrl-hub
-./manage.sh setup
+mkdir fleetctrl && cd fleetctrl
+curl -fsSLO https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/.env.example
+cp .env.example .env
+chmod 600 .env
+nano .env
 ```
 
-If you want a different target directory, run:
+Set `SITE_URL` to the public origin. Run `openssl rand -hex 32` separately for each signing secret
+and `openssl rand -hex 24` separately for each storage password. Paste the four outputs into the
+fields marked in `.env`. Keep registration private until you have created the first administrator.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fleetctrl/fleetctrl-hub/main/docker/install.sh | INSTALL_DIR=my-fleetctrl bash
+docker compose up -d
+docker compose ps
 ```
 
-After setup completes, FleetCtrl Hub will be available on the URL you entered during the setup wizard.
+Open [http://localhost:3000](http://localhost:3000) with the defaults. After signing up, set
+`ALLOW_REGISTRATION=false` and run `docker compose up -d` again. For HTTPS, put your own reverse
+proxy in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
 
-## Upgrading from v2 (Convex)
-
-Version 3 replaces the Convex backend with PostgreSQL, RustFS storage and a standalone API service. Devices keep
-working without a client update: their IDs, tokens and the device API stay the same. Upgrade an existing
-installation with:
-
-```bash
-./manage.sh self-update
-./manage.sh check-migration       # rehearsal on your data, without downtime
-./manage.sh migrate-from-convex
-```
-
-The upgrade exports Convex, shows a dry-run report of the import, imports into Postgres and starts v3; if it fails
-before v3 is reachable, v2 is started again. Convex data is never modified, so `./manage.sh rollback-to-convex` returns to v2 (changes made on v3 are lost). Admins sign in
-again after the upgrade. Once v3 works, `./manage.sh cleanup-convex` removes Convex for good. Details:
-[docs/migration-convex-to-postgres.md](docs/migration-convex-to-postgres.md).
+See the [deployment guide](docker/README.md) for proxy settings, local builds, updates, backups and recovery.
+**Existing installations** must keep their original `API_URL`, `JWT_SECRET`, database and file volumes.
+Follow the [Convex upgrade procedure](docker/README.md#upgrading-from-v2-convex) for v2.

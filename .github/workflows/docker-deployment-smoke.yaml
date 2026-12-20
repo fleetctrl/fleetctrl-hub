@@ -18,9 +18,9 @@ jobs:
     env:
       DOCKER_HOST: tcp://docker:2375
       DOCKER_TLS_CERTDIR: ""
-      PROJECT_NAME: fleetctrl-ci
+      TEST_DOCKER_BIND_ADDRESS: "0.0.0.0"
+      TEST_DOCKER_BASE_URL: http://docker:18080
       TEST_DOCKER_HTTP_PORT: "18080"
-      TEST_DOCKER_HTTPS_PORT: "18443"
 
     steps:
       - name: Install test prerequisites

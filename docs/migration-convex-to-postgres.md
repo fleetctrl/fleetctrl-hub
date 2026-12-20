@@ -15,9 +15,8 @@ Next.js stays, but becomes a UI-only app that calls the Hono API. The code is or
 Phases 0–5 are implemented. Phase 6 (deleting `convex/` and the Convex dependencies) waits for the rollback window,
 as planned. Still to do before the cutover:
 
-- Publish a prerelease (`v3.0.0-rc.1`). It creates the `fleetctrl-api` package, which must be public (or the server
-  logged in to GHCR), and does not move `:latest`.
-- Run `manage.sh check-migration` on the production installation: it audits the real data without downtime.
+- Publish a prerelease of the unified `fleetctrl-hub` image and test the upgrade without moving `:latest`.
+- Run `migrate-convex.sh check-migration` on the production installation: it audits the real data without downtime.
 - A real Go client end to end against compose v3 (enroll → assigned → download → state → self-update).
 
 Rehearsed on 2026-12-09 with a v2.7.0 installation made by its own `manage.sh setup` (published images, 204 computers,
@@ -81,13 +80,13 @@ These constraints come from the deployed Windows client (`fleetctrl-client`, Go)
 
 1. **The device API contract stays byte-compatible**: same paths, methods, status codes, JSON shapes, the `X-Client-Update` header, and timestamps as epoch-millisecond numbers. The one intended change is `is-enrolled` (§6).
 2. **Existing IDs are preserved.** The client stores `DeviceID` in the registry, the access-token subject is `device:<id>`, and the client's local SQLite DB is keyed by `release_id`. Computer, release, requirement, script and client-update IDs must keep their current Convex values.
-3. **`JWT_SECRET` and `API_URL` stay unchanged**, along with the public path layout (Caddy strips `/api`). DPoP proofs bind `htu` to `API_URL + pathname`, so any change here makes every device request fail with 401. Access tokens already issued (15-minute lifetime) stay valid across the cutover.
+3. **`JWT_SECRET` and `API_URL` stay unchanged**, along with the public path layout (the HTTP server strips `/api`). DPoP proofs bind `htu` to `API_URL + pathname`, so any change here makes every device request fail with 401. Access tokens already issued (15-minute lifetime) stay valid across the cutover.
 4. **One-time cutover with rollback.** Convex data is never modified during migration, so rolling back means starting the old stack again.
 
 ## 2. Target architecture
 
 ```
-                 ┌──────────── Caddy ────────────┐
+                 ┌───────── Node :3000 ──────────┐
  browser ──────► │ /auth*  → api  (no strip)     │
  Go client ────► │ /api*   → api  (strip /api)   │
                  │ *       → hub  (Next.js UI)   │
@@ -111,7 +110,7 @@ These constraints come from the deployed Windows client (`fleetctrl-client`, Go)
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| API server | One standalone Hono service for device, auth and admin routes | Hono is already used for the device API (`convex/http.ts`). A long-running process is needed anyway for crons, SSE and streaming. It keeps one auth surface. |
+| API server | Hono alongside Next.js in one process for device, auth and admin routes | Hono is already used for the device API (`convex/http.ts`). A long-running process is needed anyway for crons, SSE and streaming. It keeps one auth surface. |
 | Dashboard data access | Per-feature Hono RPC clients (`hc<FeatureAdminRoutes>`) + TanStack Query | End-to-end types similar to Convex's `api.*`. Per-feature clients keep TypeScript fast. |
 | Code organization | Single package with **feature-owned folders** `src/features/<feature>/{server,ui}`, a server kernel in `src/server/`, and Next.js pages in `src/app/` | Each feature has one owner and one place to change. The existing `src/modules/*` UI is already split along these lines. |
 | ORM / driver | `drizzle-orm` + `pg` (node-postgres), `drizzle-kit` for SQL migrations | Drizzle was requested; `pg` is the most widely supported driver (Better Auth adapter, PGlite parity, `LISTEN`). |
@@ -296,7 +295,7 @@ Port `convex/http.ts` almost verbatim into the owning features, replacing `c.env
 
 ### Better Auth (`auth` feature)
 
-Mounted at `/auth/*` with `baseURL = SITE_URL`, `basePath = "/auth"`. Public URLs stay what the browser uses today. Caddy forwards `/auth*` **without** stripping a prefix, which avoids the `/api` base-path mismatch described in `convex/auth.ts`. The `ALLOW_REGISTRATION` hook and `trustedOrigins` move over unchanged.
+Mounted at `/auth/*` with `baseURL = SITE_URL`, `basePath = "/auth"`. Public URLs stay what the browser uses today. The HTTP server forwards `/auth*` **without** stripping a prefix, which avoids the `/api` base-path mismatch described in `convex/auth.ts`. The `ALLOW_REGISTRATION` hook and `trustedOrigins` move over unchanged.
 
 ### Admin API
 
@@ -313,7 +312,7 @@ Scope: only the online/offline status, which comes from `last_connection`. Going
 - `recordPresence(tx, computerId)` is the only writer of `last_connection`. Both the heartbeat and legacy `rustdesk-sync` use it. In the same transaction it runs `pg_notify('computer_presence', '{"id":…,"lastConnection":…}')`. Postgres delivers notifications only on commit, so a rolled-back write never broadcasts.
 - `GET /admin/computers/presence` streams with Hono `streamSSE`. It buffers updates and flushes at most once per second as a single `presence` event, `[{ id, lastConnection }]`. (A 1000-device fleet heartbeating every minute produces about 17 updates per second.) It sends a keep-alive every 25 s. SSE connections don't hold database connections.
 
-**Kernel (`src/server/pubsub.ts`)**: one dedicated `pg` connection per API process runs `LISTEN`. It fans out to in-process subscribers, reconnects with backoff, and tells subscribers to resync after a reconnect. Every replica receives every notification, so multiple replicas work unchanged. Caddy flushes `text/event-stream` responses immediately, so the proxy needs no config change.
+**Kernel (`src/server/pubsub.ts`)**: one dedicated `pg` connection per API process runs `LISTEN`. It fans out to in-process subscribers, reconnects with backoff, and tells subscribers to resync after a reconnect. Every replica receives every notification, so multiple replicas work unchanged. When adding an external proxy, disable buffering for event streams.
 
 **UI (`computers/ui`)**
 
@@ -324,13 +323,13 @@ Scope: only the online/offline status, which comes from `last_connection`. Going
 
 ## 8. Storage (`files` feature)
 
-- **Bucket**: `fleetctrl-files`, created by the existing `rustfs-init` container. Object key: `files/<fileId>`. Imported files keep their Convex storage ID as `fileId`.
+- **Bucket**: `fleetctrl-files`, created by the application on startup. Object key: `files/<fileId>`. Imported files keep their Convex storage ID as `fileId`.
 - **S3 client** (kernel `src/server/storage/s3.ts`): `forcePathStyle: true`, `requestChecksumCalculation` / `responseChecksumValidation: "WHEN_REQUIRED"` (the same reason the compose file sets these for aws-cli), with endpoint `http://rustfs:9000`.
 - **Public API**: `files.upload(stream, meta)`, `files.stream(c, fileId)`, `files.assertExists(tx, fileId)`. Nothing else touches the bucket.
 - **Upload (dashboard)**: `PUT /api/admin/files` streams the request body to RustFS with `@aws-sdk/lib-storage` `Upload` and computes SHA-256 on the way. It inserts a `files` row and returns `{ fileId, sha256, size }`. `apps` and `client-updates` mutations then reference `fileId`. The server-computed hash replaces trusting the browser's (`src/lib/convex-upload.ts` goes away). The `.msi` → `application/x-msi` content-type fix moves to the server.
 - **Download (devices)**: URLs and status behavior are unchanged for the client. The owning feature checks authorization exactly as today, then calls `files.stream()`, which sends `GetObject` with `Content-Type` and `Content-Length`.
   - Why not keep the 307 redirect: `AuthTransport.RoundTrip` in `fleetctrl-client/internal/auth/http_middleware.go` sets `Authorization` and `DPoP` on every request, including the redirected one. With Convex this was harmless because Convex ignores the header. An S3 server that receives a presigned URL plus an `Authorization` header rejects the request (AWS: "Only one auth mechanism allowed"). Confirm RustFS behaves the same in Phase 0. Presigning would also require RustFS to be publicly reachable under a host that matches the signature.
-  - Optional later, if download bandwidth through Node becomes a problem: add a Caddy route `/fleetctrl-files/*` → `rustfs:9000` with `header_up -Authorization` and `header_up -DPoP`, and presign against the public origin.
+  - Optional later, if download bandwidth through Node becomes a problem: add a reverse proxy route `/fleetctrl-files/*` → `rustfs:9000` with `header_up -Authorization` and `header_up -DPoP`, and presign against the public origin.
 - **Garbage collection** (daily, `files/jobs.ts`), designed so `files` never needs to know who references it:
   1. For `files` rows older than 24 h, try `DELETE` one by one, each in a savepoint. Every referencing FK is `on delete restrict`, so a referenced file fails the delete and is skipped; an unreferenced one is removed.
   2. List the bucket and delete objects older than 24 h that have no `files` row.
@@ -350,7 +349,7 @@ Scope: only the online/offline status, which comes from `last_connection`. Going
 - `src/lib/auth-client.ts` moves to `auth/ui`: `createAuthClient({ baseURL: NEXT_PUBLIC_SITE_URL })` without the `convexClient()` plugin.
 - `src/proxy.ts`: an optimistic check with `getSessionCookie(request)` from `better-auth/cookies`; the API enforces the real check.
 - `src/lib/env.js`: drop `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `CONVEX_URL` and `CONVEX_SITE_INTERNAL_URL`.
-- Local dev: `next.config.ts` rewrites `/api/:path*` and `/auth/:path*` to the local API (e.g. `:3001`), so the browser stays same-origin as it is behind Caddy.
+- Local dev: `next.config.mjs` rewrites `/api/:path*` and `/auth/:path*` to the local API (e.g. `:3001`), so the browser stays same-origin as it is in production.
 
 ## 10. Data migration (importer)
 
@@ -380,29 +379,26 @@ Optimization if file copy dominates downtime: files are immutable, so pre-copy o
 
 ### Compose v3
 
-- **Keep** `postgres` (same container and volume; add a new database `fleetctrl` and leave `convex_self_hosted` untouched for rollback), `rustfs`, `rustfs-init` (adds `fleetctrl-files`), and `proxy`.
-- **Add** `api` (`ghcr.io/fleetctrl/fleetctrl-api`, bundled from `src/server/index.ts` with tsup) and a one-shot `db-migrate` service (same image, runs the drizzle migrator). It replaces `convex-migration`, and `api` waits for it to complete.
-- **`hub`**: drop the Convex env vars.
-- **Remove after cutover**: `convex`, `convex-dashboard`, `convex-migration`, and the `convex.{$CADDY_DOMAIN}` block in the Caddyfiles.
-- **New env**: `DATABASE_URL`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`. **Unchanged**: `JWT_SECRET`, `API_URL`, `BETTER_AUTH_SECRET`, `SITE_URL`, `ALLOW_REGISTRATION`. Fresh installs get a dedicated `fleetctrl` role; upgrades reuse the existing superuser to create the database.
-- **CI**: `builder.yaml` builds the `api` image and retires `fleetctrl-convex-migration` after v3. Update `docker-compose.smoke.yml` and `scripts/test-docker-deployment*.sh`.
+- Keep `postgres` and `rustfs` with their existing volumes. Leave `convex_self_hosted` untouched for rollback.
+- Publish one `ghcr.io/fleetctrl/fleetctrl-hub` image. The `fleetctrl` service runs migrations, initializes the bucket and serves the API and UI on port 3000.
+- Keep TLS at an external reverse proxy. See the [deployment guide](../docker/README.md) for configuration, upgrades and recovery. Preserve the existing public URL and signing keys.
 
-### Operator runbook: `manage.sh migrate-from-convex`
+### Operator runbook: `migrate-convex.sh migrate-from-convex`
 
-`manage.sh check-migration` is the rehearsal: it exports the running v2 and audits the export, without downtime.
+`migrate-convex.sh check-migration` is the rehearsal: it exports the running v2 and audits the export, without downtime.
 
 1. While v2 runs: check that it is healthy and that there is enough disk space, read `API_URL`, `JWT_SECRET` and `ALLOW_REGISTRATION` from the Convex deployment (they can differ from `.env`, and devices are bound to them), download the v3 files and images, and pin the v2 images by digest. v2 and v3 publish the hub under the same name, so without the pin a rollback could start the v3 hub.
 2. Stop `hub` and `proxy`, then export Convex with files, so no write is missed. Devices back off and retry (`waitForServerOnline` in the client transport).
-3. Save `docker-compose.yml`, `Caddyfile` and `.env` as `*.v2.bak`, write the v3 versions, and add the new env vars.
-4. Start `postgres`, `rustfs`, `rustfs-init` and `db-migrate`. Run the importer with `--dry-run`, show the report, ask for confirmation, then run the real import.
-5. Start `api`, `hub` and `proxy`, then run smoke checks: `/api/health`, `/api/client/version`, the sign-in page, and a DPoP-signed request from a test device.
+3. Save `docker-compose.yml` and `.env` as `*.v2.bak`, write the v3 versions, and add the new env vars.
+4. Start `postgres` and `rustfs`, then run the migrator from the FleetCtrl image. Run the importer with `--dry-run`, show the report, ask for confirmation, then run the real import.
+5. Start `fleetctrl` and switch the external proxy, then run smoke checks: `/api/health`, `/api/client/version`, the sign-in page, and a DPoP-signed request from a test device.
 6. Stop `convex` and `convex-dashboard`, keeping their volumes.
 
-A failure, a declined prompt or Ctrl+C before the proxy starts in step 5 brings v2 back. v3 is unreachable until then, so nothing is lost.
+A failure, a declined prompt or Ctrl+C before step 5 brings v2 back. v3 is unreachable until then, so nothing is lost.
 
-**Rollback** (`manage.sh rollback-to-convex`): restore the `*.v2.bak` files and start v2. Anything written on v3 is lost. Device state repopulates within about an hour, but devices enrolled on v3 and admin changes made on v3 must be redone. Tell operators to avoid enrollments and admin changes until they confirm the upgrade.
+**Rollback** (`migrate-convex.sh rollback-to-convex`): restore the `*.v2.bak` files and start v2. Anything written on v3 is lost. Device state repopulates within about an hour, but devices enrolled on v3 and admin changes made on v3 must be redone. Tell operators to avoid enrollments and admin changes until they confirm the upgrade.
 
-**Later** (`manage.sh cleanup-convex`): remove the Convex volumes, the `convex_self_hosted` database and the `convex-*` buckets.
+**Later** (`migrate-convex.sh cleanup-convex`): remove the Convex volumes, the `convex_self_hosted` database and the `convex-*` buckets.
 
 ## 12. Phases
 
@@ -415,7 +411,7 @@ Build the kernel and features' `server/` code on `main` incrementally: it ships 
 | 2. Device API | M | Server side, feature by feature: `device-auth`, `computers` (heartbeat, sync, `recordPresence` + NOTIFY), `groups` (rule engine, `computer.ruleFieldsChanged` handler, cron), `tasks`, `files` (stream), `apps` (assigned, downloads, install state), `client-updates` (version, download, header middleware) | The contract suite passes against v3; `tests/computers.test.ts` and `tests/reinstall.test.ts`, ported into `computers` and `apps`, pass; a real Go client enrolls, syncs, installs a win32 app and self-updates against the local stack |
 | 3. Auth | S | `auth` feature: Better Auth at `/auth`, registration hook, `requireSession`; auth client and `proxy.ts` | Sign-up, sign-in, sign-out and password change work |
 | 4. Admin API + UI | L | Feature by feature (rename-only move first, then the switch): `device-auth` (keys) → `computers` (+ realtime presence) → `groups` → `files` + `apps` → `client-updates` → `tasks` → `dashboard` → `auth` (account). Each feature gets its admin router, contract, UI hooks, swapped components and tests. | No Convex imports left in `src/`; `src/modules/` is gone; status changes appear in an open dashboard within about 1 s of a heartbeat |
-| 5. Importer + ops | M | Importer with dry-run report; `manage.sh` migrate, rollback and cleanup; compose v3 (production, smoke, dev); Caddyfiles; `api` Dockerfile; CI; README and docs | Docker smoke test passes on v3; full migrate + rollback rehearsal on a production-sized dataset, with downtime measured |
+| 5. Importer + ops | M | Importer with dry-run report; `migrate-convex.sh` upgrade, rollback and cleanup; compose v3 (production, smoke, dev); unified Dockerfile; CI; README and docs | Docker smoke test passes on v3; full migrate + rollback rehearsal on a production-sized dataset, with downtime measured |
 | 6. Release + cleanup | S | Ship v3.0.0 with upgrade notes. After the rollback window, delete `convex/`, the Convex deps (`convex`, `@convex-dev/*`, `convex-helpers`, `convex-test`), `Dockerfile.convex-migration` and `docker/migration/` | No Convex references in the repo |
 
 ## 13. Testing
@@ -433,7 +429,7 @@ Build the kernel and features' `server/` code on `main` incrementally: it ships 
 | --- | --- | --- | --- |
 | R1 | Computer or release IDs change | Devices orphaned, or every app reinstalled | Text PKs keep Convex IDs; the importer asserts this; contract tests use pre-migration IDs |
 | R2 | Storage redirect plus the client's `Authorization` header | Every install and self-update fails | Stream through the API (§8); confirm in Phase 0 |
-| R3 | DPoP `htu` mismatch from path or `API_URL` changes | Every device request returns 401 | Same `API_URL` and Caddy strip; contract tests with real proofs |
+| R3 | DPoP `htu` mismatch from path or `API_URL` changes | Every device request returns 401 | Same `API_URL` and prefix handling; contract tests with real proofs |
 | R4 | Dates serialized as ISO strings instead of ms numbers | Go `*int64` decoding fails; reinstall acknowledgement breaks | Mandatory `dto.ts` mappers; contract tests; no raw rows in responses |
 | R5 | Dirty Convex data violates the new constraints | Import aborts mid-cutover | Dry-run report during rehearsal and again right before cutover |
 | R6 | SSE drops or gets buffered by a proxy | Stale status | Keep-alives, auto-reconnect with resync on `open`; the 30 s client tick still marks devices offline; any refetch corrects the state |

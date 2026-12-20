@@ -3,7 +3,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 
-/** Entry point of the one-shot `db-migrate` service and `pnpm db:migrate`. */
+/** Entry point for container startup and `pnpm db:migrate`. */
 async function main() {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error("DATABASE_URL is required");
