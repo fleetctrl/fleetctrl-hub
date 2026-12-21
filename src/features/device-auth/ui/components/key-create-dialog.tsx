@@ -48,8 +48,18 @@ function NewKey({
   const [token, setToken] = useState("");
   const [unlimited, setUnlimited] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"key" | "command" | null>(null);
   const [defaultExpiry] = useState(() => format(Date.now() + 86400000, "yyyy-MM-dd'T'HH:mm:ss"));
+
+  async function copy(value: "key" | "command") {
+    try {
+      await navigator.clipboard.writeText(value === "key" ? token : `fleetctrl enroll --key "${token}"`);
+      setCopied(value);
+      setError("");
+    } catch {
+      setError("Select the key above and copy it manually.");
+    }
+  }
 
   if (token)
     return (
@@ -57,7 +67,8 @@ function NewKey({
         <DialogHeader>
           <DialogTitle>Enrollment key created</DialogTitle>
           <DialogDescription>
-            Copy this key now. Use it when setting up the FleetCtrl client on Windows.
+            Copy the key now. On a client with the Hub URL configured, you can also copy the
+            enrollment command. It includes the key and may appear in shell history.
           </DialogDescription>
         </DialogHeader>
         <Input
@@ -76,28 +87,13 @@ function NewKey({
           <Button variant="outline" onClick={close}>
             Done
           </Button>
-          <Button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(token);
-                setCopied(true);
-                setError("");
-              } catch {
-                setError("Select the key above and copy it manually.");
-              }
-            }}
-          >
-            {copied ? (
-              <>
-                <Check />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy />
-                Copy key
-              </>
-            )}
+          <Button variant="outline" onClick={() => copy("command")}>
+            {copied === "command" ? <Check /> : <Copy />}
+            {copied === "command" ? "Copied" : "Copy command"}
+          </Button>
+          <Button onClick={() => copy("key")}>
+            {copied === "key" ? <Check /> : <Copy />}
+            {copied === "key" ? "Copied" : "Copy key"}
           </Button>
         </DialogFooter>
       </>

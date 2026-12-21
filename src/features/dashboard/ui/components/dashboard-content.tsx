@@ -12,7 +12,6 @@ import {
   ChevronDown,
   CircleArrowUp,
   ExternalLink,
-  KeyRound,
   Monitor,
   Plus,
   Search,
@@ -21,6 +20,7 @@ import {
 import { SiteHeader } from "@/components/site-header";
 import { PinButton } from "./pinned-computers";
 import { ComputerInspector, useInspectorTab } from "./computer-inspector";
+import { useIsAdministrator } from "@/features/auth/ui";
 import { useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
@@ -32,7 +32,8 @@ import {
   DeleteComputerDialog,
   type ComputerListItem,
 } from "@/features/computers/ui";
-import { KeyCreateDialog, useEnrollmentTokens } from "@/features/device-auth/ui";
+import { EnrollmentDialog } from "./enrollment-dialog";
+import { useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,22 +65,25 @@ const params = {
   search: parseAsString.withDefault(""),
 };
 
-export function DashboardContent() {
+export function DashboardContent({ hubUrl }: { hubUrl?: string }) {
   return (
     <div className="flex h-dvh min-w-0 flex-col">
       <SiteHeader page="Fleet" />
-      <Fleet />
+      <Fleet hubUrl={hubUrl} />
     </div>
   );
 }
 
-function Fleet() {
+function Fleet({ hubUrl }: { hubUrl?: string }) {
   const tab = useInspectorTab();
   const computers = useComputers();
-  const version = useActiveClientUpdate()?.version;
+  const admin = useIsAdministrator();
+  const release = useActiveClientUpdate(admin);
+  const version = admin ? release?.version : undefined;
   const pushed = usePushedConnections();
   const now = useCurrentTime();
-  const [{ device, view, sort, desc, search: query }, setParams] = useQueryStates(params);
+  const [{ device, view: selectedView, sort, desc, search: query }, setParams] = useQueryStates(params);
+  const view = !admin && selectedView === "Updates" ? "All" : selectedView;
   const descending = desc ?? sort === "Last seen";
   const input = useRef<HTMLInputElement>(null);
   const rows = useMemo(() => {
@@ -159,7 +163,11 @@ function Fleet() {
   }, []);
 
   if (!computers) return <Skeleton className="mx-2 mb-2 flex-1 bg-card" aria-label="Loading fleet" />;
-  if (!computers.length) return <FirstComputer />;
+  if (!computers.length) return admin ? <FirstComputer hubUrl={hubUrl} /> : (
+    <div className="workspace-pane mx-2 mb-2 grid flex-1 place-content-center text-sm text-muted-foreground">
+      No computers have been enrolled yet.
+    </div>
+  );
 
   const select = (id: string) => {
     setPreview(id);
@@ -179,12 +187,14 @@ function Fleet() {
         >
           <div className="flex items-center justify-between gap-2 px-4 pt-3">
             <h1 className="text-[15px] font-semibold">Computers</h1>
-            <KeyCreateDialog>
-              <Button size="sm" variant="outline" className="h-7 text-xs">
-                <Plus />
-                Enroll
-              </Button>
-            </KeyCreateDialog>
+            {admin && (
+              <EnrollmentDialog hubUrl={hubUrl}>
+                <Button size="sm" variant="outline" className="h-7 text-xs">
+                  <Plus />
+                  Enroll
+                </Button>
+              </EnrollmentDialog>
+            )}
           </div>
           <div className="m-3 flex flex-col gap-3">
             <div className="relative">
@@ -231,7 +241,7 @@ function Fleet() {
               aria-label="Connection and client filters"
               role="group"
             >
-              {views.map((label) => (
+              {views.filter((label) => admin || label !== "Updates").map((label) => (
                 <button
                   key={label}
                   aria-pressed={view === label}
@@ -309,15 +319,17 @@ function Fleet() {
               </Button>
             </div>
           )}
-          <Link
-            href="/client"
-            className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <CircleArrowUp size={14} />
-            Active client{" "}
-            <span className="ml-auto font-mono text-foreground">{version ?? "Not selected"}</span>
-            <ArrowUpRight size={13} />
-          </Link>
+          {admin && (
+            <Link
+              href="/client"
+              className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <CircleArrowUp size={14} />
+              Active client{" "}
+              <span className="ml-auto font-mono text-foreground">{version ?? "Not selected"}</span>
+              <ArrowUpRight size={13} />
+            </Link>
+          )}
         </section>
 
         <section
@@ -346,7 +358,7 @@ function Fleet() {
                   Open page <ExternalLink size={13} />
                 </Link>
               )}
-              {selectedComputer && (
+              {admin && selectedComputer && (
                 <DeleteComputerDialog
                   key={selectedComputer.id}
                   computerId={selectedComputer.id}
@@ -383,7 +395,7 @@ function Fleet() {
           )}
         </section>
       </div>
-      <FleetSummary now={now} />
+      {admin && <FleetSummary now={now} />}
     </div>
   );
 }
@@ -520,35 +532,22 @@ function FleetSummary({ now }: { now: number }) {
   );
 }
 
-function FirstComputer() {
+function FirstComputer({ hubUrl }: { hubUrl?: string }) {
   return (
     <section className="workspace-pane mx-2 mb-2 grid flex-1 place-items-center overflow-auto p-6">
       <div className="max-w-[440px] py-10">
         <div className="mb-9 w-36 rounded-lg border-[5px] border-zinc-800 bg-[url(/ribbons.svg)] bg-cover shadow-sm aspect-[1.6] relative before:absolute before:top-full before:left-1/2 before:h-5 before:w-6 before:-translate-x-1/2 before:bg-gradient-to-b before:from-zinc-600 before:to-zinc-300 after:absolute after:top-[calc(100%+20px)] after:left-1/2 after:h-1 after:w-16 after:-translate-x-1/2 after:rounded-full after:bg-zinc-400" />
         <h1 className="text-2xl font-semibold tracking-tight">Connect your first computer</h1>
-        <ol className="my-6 grid list-decimal gap-3 pl-5 text-sm leading-6 text-muted-foreground">
-          <li>Create an enrollment key and copy it.</li>
-          <li>
-            Install the{" "}
-            <a
-              href="https://github.com/fleetctrl/fleetctrl-client/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-primary underline underline-offset-2"
-            >
-              FleetCtrl client
-            </a>{" "}
-            on Windows and use the key to enroll the computer.
-          </li>
-          <li>Check for the computer here after its first connection.</li>
-        </ol>
+        <p className="my-5 text-sm leading-6 text-muted-foreground">
+          Install FleetCtrl on a Windows computer, then connect it using the desktop app or a command with an enrollment key.
+        </p>
         <div className="flex flex-wrap gap-2">
-          <KeyCreateDialog>
+          <EnrollmentDialog hubUrl={hubUrl}>
             <Button>
-              <KeyRound />
-              Create enrollment key
+              <Plus />
+              Enroll
             </Button>
-          </KeyCreateDialog>
+          </EnrollmentDialog>
           <Button variant="outline" asChild>
             <Link href="/keys">Manage keys</Link>
           </Button>

@@ -23,8 +23,8 @@ export function useClientUpdatesPaginated(options: { initialNumItems: number }) 
     );
 }
 
-export function useActiveClientUpdate() {
-    return useApiQuery([...clientUpdateKeys.all, "active"], () => call(client.active.$get()));
+export function useActiveClientUpdate(enabled = true) {
+    return useApiQuery([...clientUpdateKeys.all, "active"], () => call(client.active.$get()), { enabled });
 }
 
 export function useCreateClientUpdate() {

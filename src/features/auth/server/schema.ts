@@ -1,5 +1,7 @@
-import { boolean, index, pgTable, text } from "drizzle-orm/pg-core";
-import { timestamptz } from "@/server/db/columns";
+import { sql } from "drizzle-orm";
+import { boolean, check, index, pgTable, text } from "drizzle-orm/pg-core";
+import { createdAt, primaryId, timestamptz } from "@/server/db/columns";
+import { roles } from "../contract";
 
 // Better Auth core tables (matches `@better-auth/cli generate` for the pg drizzle adapter), plus the
 // additional `role` field. Text IDs preserve existing user and account references.
@@ -10,10 +12,24 @@ export const user = pgTable("user", {
     email: text().notNull().unique(),
     emailVerified: boolean().notNull().default(false),
     image: text(),
-    role: text(),
+    role: text({ enum: roles }).notNull().default("user"),
     createdAt: timestamptz().notNull().defaultNow(),
     updatedAt: timestamptz().notNull().defaultNow(),
-});
+}, (t) => [
+    check("user_role_check", sql`${t.role} in ('user', 'administrator')`),
+]);
+
+export const invitations = pgTable("invitations", {
+    id: primaryId(),
+    email: text().notNull().unique(),
+    role: text({ enum: roles }).notNull(),
+    tokenHash: text().notNull().unique(),
+    invitedBy: text().notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    expiresAt: timestamptz().notNull(),
+}, (t) => [
+    check("invitation_role_check", sql`${t.role} in ('user', 'administrator')`),
+]);
 
 export const session = pgTable("session", {
     id: text().primaryKey(),

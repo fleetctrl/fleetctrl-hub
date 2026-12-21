@@ -66,54 +66,59 @@ export async function enroll(
     args: { enrollmentToken: string; name: string; jkt: string; deviceId?: string },
 ) {
     const enrollmentTokenHash = await hashToken(args.enrollmentToken);
+    return deps.db.transaction(async (tx) => {
+        await consumeEnrollmentToken(tx, enrollmentTokenHash);
+        return openEnrollmentSession(tx, deps.tokens, args);
+    });
+}
+
+/** Called inside the transaction that consumes a key or a browser approval. */
+export async function openEnrollmentSession(
+    tx: Database,
+    tokens: TokenConfig,
+    args: { name: string; jkt: string; deviceId?: string },
+) {
     const refreshToken = generateRefreshToken();
     const refreshTokenHash = await hashToken(refreshToken);
 
-    let session: { computerId: string; jkt: string };
     try {
-        session = await deps.db.transaction(async (tx) => {
-            await consumeEnrollmentToken(tx, enrollmentTokenHash);
+        const existing = args.deviceId ? await getComputer(tx, args.deviceId) : null;
+        if (args.deviceId && !existing) {
+            throw new DeviceAuthError("Unknown device ID");
+        }
 
-            const existing = args.deviceId ? await getComputer(tx, args.deviceId) : null;
-            if (args.deviceId && !existing) {
-                throw new DeviceAuthError("Unknown device ID");
+        let computerId: string;
+        let tokenJkt = args.jkt;
+        if (existing) {
+            if (existing.jkt && existing.jkt !== args.jkt) {
+                throw new DeviceAuthError("Device proof mismatch");
             }
+            tokenJkt = existing.jkt ?? args.jkt;
+            await updateComputerIdentity(tx, existing.id, { jkt: tokenJkt, name: args.name });
+            computerId = existing.id;
+        } else {
+            computerId = (await createComputer(tx, { name: args.name, jkt: args.jkt })).id;
+        }
 
-            let computerId: string;
-            let tokenJkt = args.jkt;
-            if (existing) {
-                if (existing.jkt && existing.jkt !== args.jkt) {
-                    throw new DeviceAuthError("Device proof mismatch");
-                }
-                tokenJkt = existing.jkt ?? args.jkt;
-                await updateComputerIdentity(tx, existing.id, { jkt: tokenJkt, name: args.name });
-                computerId = existing.id;
-            } else {
-                computerId = (await createComputer(tx, { name: args.name, jkt: args.jkt })).id;
-            }
-
-            await tx.insert(refreshTokens).values({
-                computerId,
-                tokenHash: refreshTokenHash,
-                jkt: tokenJkt,
-                status: "ACTIVE",
-                expiresAt: new Date(getRefreshTokenExpiry()),
-            });
-            return { computerId, jkt: tokenJkt };
+        await tx.insert(refreshTokens).values({
+            computerId,
+            tokenHash: refreshTokenHash,
+            jkt: tokenJkt,
+            status: "ACTIVE",
+            expiresAt: new Date(getRefreshTokenExpiry()),
         });
+        const { token } = await issueAccessToken(tokens, `device:${computerId}`, tokenJkt);
+        return {
+            access_token: token,
+            refresh_token: refreshToken,
+            expires_in: getAccessTokenTTL(),
+            device_id: computerId,
+        };
     } catch (error) {
         // computers.jkt is unique: another computer already enrolled with this key.
         if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) throw new DeviceAuthError("Device key is already enrolled");
         throw error;
     }
-
-    const { token: accessToken } = await issueAccessToken(deps.tokens, `device:${session.computerId}`, session.jkt);
-    return {
-        access_token: accessToken,
-        refresh_token: refreshToken,
-        expires_in: getAccessTokenTTL(),
-        device_id: session.computerId,
-    };
 }
 
 /**

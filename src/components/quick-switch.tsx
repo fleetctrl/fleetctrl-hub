@@ -12,9 +12,11 @@ import {
   Plus,
   KeyRound,
   Users,
+  UserRoundCog,
   RefreshCw,
   Columns2,
 } from "lucide-react";
+import { useIsAdministrator } from "@/features/auth/ui";
 import { useApps } from "@/features/apps/ui";
 import { matchesComputer, useComputers } from "@/features/computers/ui";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
@@ -25,6 +27,7 @@ const pages = [
   { title: "Groups", href: "/groups", icon: Users },
   { title: "Apps", href: "/apps", icon: Boxes },
   { title: "Create app", href: "/apps/create", icon: Plus },
+  { title: "Users", href: "/users", icon: UserRoundCog },
   { title: "Enrollment keys", href: "/keys", icon: KeyRound },
   { title: "Client versions", href: "/client", icon: RefreshCw },
 ].map((item) => ({ ...item, hint: "Page" }));
@@ -73,10 +76,11 @@ function Picker({ close }: { close: () => void }) {
   const [index, setIndex] = useState(0);
   const router = useRouter();
   const computers = useComputers();
-  const apps = useApps();
+  const admin = useIsAdministrator();
+  const apps = useApps(admin);
   const term = input.trim().toLowerCase();
   const results = [
-    ...pages.filter((item) => item.title.toLowerCase().includes(term)),
+    ...pages.filter((item) => (admin || item.href === "/dashboard") && item.title.toLowerCase().includes(term)),
     ...(computers ?? [])
       .filter((item) => matchesComputer(item, term))
       .slice(0, 20)
@@ -86,7 +90,7 @@ function Picker({ close }: { close: () => void }) {
         icon: Monitor,
         hint: item.loginUser || item.ip || "Computer",
       })),
-    ...(apps ?? [])
+    ...(admin && apps ? apps : [])
       .filter((item) => item.displayName.toLowerCase().includes(term))
       .slice(0, 20)
       .map((item) => ({
@@ -116,7 +120,7 @@ function Picker({ close }: { close: () => void }) {
           aria-controls="switch-results"
           aria-activedescendant={active >= 0 ? `choice-${active}` : undefined}
           className="h-14 min-w-0 flex-1 text-[15px] outline-none"
-          placeholder="Find a computer, app or page…"
+          placeholder={admin ? "Find a computer, app or page…" : "Find a computer…"}
           value={input}
           onChange={(event) => {
             setInput(event.target.value);
@@ -160,7 +164,7 @@ function Picker({ close }: { close: () => void }) {
         ))}
         {!results.length && (
           <p className="p-6 text-center text-sm text-muted-foreground">
-            {!computers || !apps ? "Searching…" : "No results"}
+            {!computers || (admin && !apps) ? "Searching…" : "No results"}
           </p>
         )}
       </div>
