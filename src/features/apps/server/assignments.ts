@@ -24,7 +24,13 @@ function resolveAssignments(assignments: ReleaseAssignment[]): ReleaseAssignment
 
 /** Assignments reaching a computer through its static and dynamic groups, in membership order. */
 export async function getReleaseAssignmentsForComputer(db: Database, computerId: string): Promise<ReleaseAssignment[]> {
-    const { staticGroupIds, dynamicGroupIds } = await membershipsOfComputer(db, computerId);
+    return getReleaseAssignmentsForGroups(db, await membershipsOfComputer(db, computerId));
+}
+
+export async function getReleaseAssignmentsForGroups(
+    db: Database,
+    { staticGroupIds, dynamicGroupIds }: Awaited<ReturnType<typeof membershipsOfComputer>>,
+): Promise<ReleaseAssignment[]> {
     const [staticRows, dynamicRows] = await Promise.all([
         staticGroupIds.length > 0
             ? db.select().from(computerGroupReleases).where(inArray(computerGroupReleases.groupId, staticGroupIds))

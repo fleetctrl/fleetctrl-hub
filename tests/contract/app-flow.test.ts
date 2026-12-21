@@ -140,6 +140,17 @@ describe("win32 app delivery", () => {
         }]);
     });
 
+    test("Fleet lists the assigned app before the first status report", async () => {
+        const { status, body } = await admin("GET", `/apps/computer/${device.deviceId}`);
+        expect(status).toBe(200);
+        expect(body.staticGroups).toEqual([{ id: expect.any(String), name: "Office" }]);
+        expect(body.dynamicGroups).toEqual([]);
+        expect(body.apps).toEqual([{
+            id: appId, name: "Editor", action: "install", version: "1.2.3",
+            status: null, reportedVersion: null, error: null, reinstallPending: false,
+        }]);
+    });
+
     test("binaries are streamed with Content-Type and Content-Length", async () => {
         const download = await device.call("GET", `/apps/download/${releaseId}`);
         expect(download.status).toBe(200);
@@ -166,6 +177,10 @@ describe("win32 app delivery", () => {
         const report = await device.call("PATCH", `/apps/release/${releaseId}/state`, { body: { status: "INSTALLED", installed_at: installedAt } });
         expect(await report.json()).toEqual({ status: "ok" });
 
+        const fleet = await admin("GET", `/apps/computer/${device.deviceId}`);
+        expect(fleet.body.apps).toEqual([expect.objectContaining({
+            id: appId, status: "INSTALLED", reportedVersion: "1.2.3", statusUpdatedAt: expect.any(Number),
+        })]);
         const summary = await admin("GET", `/apps/${appId}/installs/summary`);
         expect(summary.body).toEqual({ total: 1, byStatus: { PENDING: 0, INSTALLING: 0, INSTALLED: 1, ERROR: 0, UNINSTALLED: 0 } });
         const page = await admin("GET", `/apps/${appId}/installs?numItems=10`);

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { PinButton } from "./pinned-computers";
-import { useApps } from "@/features/apps/ui";
+import { ComputerAssignments, useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
   ComputerOverview,
@@ -170,7 +170,7 @@ function Fleet() {
     void setParams({ search, device: null });
   }
   return (
-    <div className="@container mx-2 flex min-h-0 flex-1 flex-col md:ml-0">
+    <div className="@container mx-2 flex min-h-0 flex-1 flex-col">
       <div className="grid min-h-0 flex-1 gap-2 @min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]">
         <section
           className={cn("workspace-pane flex min-h-0 flex-col", device && "hidden @min-[740px]:flex")}
@@ -480,7 +480,11 @@ function ComputerList({
 
 function Device({ id }: { id: string }) {
   const computer = useComputer(id);
-  return <ComputerOverview computer={computer} />;
+  return (
+    <ComputerOverview computer={computer}>
+      <ComputerAssignments computerId={id} />
+    </ComputerOverview>
+  );
 }
 
 function FleetSummary({ now }: { now: number }) {
@@ -521,7 +525,7 @@ function FleetSummary({ now }: { now: number }) {
 
 function FirstComputer() {
   return (
-    <section className="workspace-pane mx-2 mb-2 grid flex-1 place-items-center overflow-auto p-6 md:ml-0">
+    <section className="workspace-pane mx-2 mb-2 grid flex-1 place-items-center overflow-auto p-6">
       <div className="max-w-[440px] py-10">
         <div className="mb-9 w-36 rounded-lg border-[5px] border-zinc-800 bg-[url(/ribbons.svg)] bg-cover shadow-sm aspect-[1.6] relative before:absolute before:top-full before:left-1/2 before:h-5 before:w-6 before:-translate-x-1/2 before:bg-gradient-to-b before:from-zinc-600 before:to-zinc-300 after:absolute after:top-[calc(100%+20px)] after:left-1/2 after:h-1 after:w-16 after:-translate-x-1/2 after:rounded-full after:bg-zinc-400" />
         <h1 className="text-2xl font-semibold tracking-tight">Connect your first computer</h1>

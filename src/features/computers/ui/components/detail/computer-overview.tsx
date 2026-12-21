@@ -8,7 +8,13 @@ import { cn, relativeTime } from "@/lib/utils";
 import type { ComputerDetail } from "../../api";
 import { useComputerStatus } from "../../presence";
 
-export function ComputerOverview({ computer }: { computer: ComputerDetail | null | undefined }) {
+export function ComputerOverview({
+  computer,
+  children,
+}: {
+  computer: ComputerDetail | null | undefined;
+  children: React.ReactNode;
+}) {
   if (computer === undefined) {
     return (
       <div className="flex w-full flex-col gap-6 py-6">
@@ -21,10 +27,10 @@ export function ComputerOverview({ computer }: { computer: ComputerDetail | null
   if (!computer) {
     return <div className="py-6 text-sm text-muted-foreground">Computer not found.</div>;
   }
-  return <Inspector computer={computer} />;
+  return <Inspector computer={computer}>{children}</Inspector>;
 }
 
-function Inspector({ computer }: { computer: ComputerDetail }) {
+function Inspector({ computer, children }: { computer: ComputerDetail; children: React.ReactNode }) {
   const { isOnline, lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
   const hardware = computer.hardware;
 
@@ -84,6 +90,7 @@ function Inspector({ computer }: { computer: ComputerDetail }) {
             )}
           </dl>
         </section>
+        {children}
         <section className="@min-[650px]:col-span-2">
           <SectionTitle>
             <Cpu />

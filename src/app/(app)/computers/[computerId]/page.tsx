@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { ComputerAssignments } from "@/features/apps/ui";
 import { ComputerOverview, useComputer } from "@/features/computers/ui";
 import { useParams } from "next/navigation";
 
@@ -41,7 +42,9 @@ export default function Computer() {
         </Breadcrumb>
       }
     >
-      <ComputerOverview computer={computer} />
+      <ComputerOverview computer={computer}>
+        <ComputerAssignments key={computerId} computerId={computerId} />
+      </ComputerOverview>
     </PageWrapper>
   );
 }

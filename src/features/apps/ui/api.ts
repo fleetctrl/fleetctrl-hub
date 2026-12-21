@@ -1,6 +1,7 @@
 "use client";
 
 import { hc, type InferRequestType } from "hono/client";
+import { useQuery } from "@tanstack/react-query";
 import { call } from "@/lib/api/call";
 import { useApiMutation, useApiQuery, usePaginatedApiQuery } from "@/lib/api/hooks";
 import type { AppsAdminRoutes } from "../server/admin.routes";
@@ -19,6 +20,14 @@ type ReleaseArgs = InferRequestType<(typeof client)[":id"]["releases"]["$post"]>
 /** Every app with group and install counts (dashboard). */
 export function useApps() {
     return useApiQuery([...appKeys.all, "list"], () => call(client.all.$get()));
+}
+
+export function useComputerAssignments(computerId: string) {
+    return useQuery({
+        queryKey: [...appKeys.all, "computer", computerId],
+        queryFn: ({ signal }) => call(client.computer[":computerId"].$get({ param: { computerId } }, { init: { signal } })),
+        refetchInterval: 30_000,
+    });
 }
 
 export function useAppsPaginated(options: { initialNumItems: number }) {

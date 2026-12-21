@@ -10,3 +10,4 @@ export { AppReleasesTable } from "./components/detail/releases/app-releases-tabl
 export { ReinstallAppButton } from "./components/detail/reinstall-app-button";
 export { DeviceInstallStatusTable } from "./components/table/device-install-status-table";
 export { useDeviceInstallStatus } from "./hooks/use-device-install-status";
+export { ComputerAssignments } from "./components/detail/computer-assignments";
