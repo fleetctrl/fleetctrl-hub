@@ -1,17 +1,27 @@
 "use client";
 import PageWrapper from "@/components/page-wrapper";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
-import { ComputerDetailTabs, useComputerDetailTab } from "@/features/computers/ui";
-import { useComputerTasks } from "@/features/tasks/ui";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { ComputerOverview, useComputer } from "@/features/computers/ui";
 import { useParams } from "next/navigation";
-
 
 export default function Computer() {
   const params = useParams();
   const computerId = params.computerId as string;
 
-  const detail = useComputerDetailTab(computerId, useComputerTasks(computerId));
-  const title = detail.status === "loading" ? "Loading..." : detail.status === "notFound" ? "Error" : detail.computer.name;
+  const computer = useComputer(computerId);
+  const title =
+    computer === undefined
+      ? "Loading..."
+      : computer === null
+        ? "Computer not found"
+        : computer.name || "Unnamed computer";
 
   return (
     <PageWrapper
@@ -19,7 +29,9 @@ export default function Computer() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink href={`/dashboard?device=${encodeURIComponent(computerId)}`}>Fleet</BreadcrumbLink>
+              <BreadcrumbLink href={`/dashboard?device=${encodeURIComponent(computerId)}`}>
+                Fleet
+              </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
@@ -29,7 +41,7 @@ export default function Computer() {
         </Breadcrumb>
       }
     >
-      <ComputerDetailTabs detail={detail} />
+      <ComputerOverview computer={computer} />
     </PageWrapper>
   );
 }

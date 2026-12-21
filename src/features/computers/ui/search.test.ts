@@ -10,15 +10,19 @@ const pc = {
   lastConnection: undefined,
   name: "Prague-Desk",
   loginUser: "Milan",
-  rustdeskId: 123456,
   ip: "10.5.0.8",
   os: "Windows 11",
   clientVersion: "3.1.0",
 };
 
 describe("computer lookup in Fleet and Quick switch", () => {
-  it.each(["", "  PRAGUE ", "mILAN", "123456", "10.5.", "windows", "3.1.0"])("finds %j", (term) => {
+  it.each(["", "  PRAGUE ", "mILAN", "10.5.", "windows", "3.1.0"])("finds %j", (term) => {
     expect(matchesComputer(pc, term)).toBe(true);
+  });
+
+  it("ignores legacy remote access IDs in cached records", () => {
+    const cached = { ...pc, rustdeskId: 123456 };
+    expect(matchesComputer(cached, "123456")).toBe(false);
   });
 
   it("does not match missing fields as text", () => {

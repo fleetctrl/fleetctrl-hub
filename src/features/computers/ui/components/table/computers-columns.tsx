@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, CircleArrowUp, ExternalLink } from "lucide-react";
 import { cn, relativeTime } from "@/lib/utils";
 import type { ComputerListItem } from "../../api";
-import RowOptions from "./computers-row-options";
+import { DeleteComputerDialog } from "./delete-computer-dialog";
 
 export type FleetRow = {
   computer: ComputerListItem;
@@ -126,17 +126,10 @@ export const computersColumns: ColumnDef<FleetRow>[] = [
     accessorFn: (row) => row.computer.ip || "—",
   },
   {
-    id: "rustdesk",
-    header: "RustDesk ID",
-    size: 118,
-    accessorFn: (row) => row.computer.rustdeskId ?? "—",
-  },
-  {
     id: "actions",
     size: 52,
     cell: ({ row, table }) => (
-      <RowOptions
-        rustdeskId={row.original.computer.rustdeskId}
+      <DeleteComputerDialog
         computerId={row.id}
         name={row.original.computer.name}
         onDeleted={controls(table).onDeleted}

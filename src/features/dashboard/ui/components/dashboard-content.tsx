@@ -23,11 +23,11 @@ import { PinButton } from "./pinned-computers";
 import { useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
-  ComputerDetailTabs,
+  ComputerOverview,
   isOnline,
   matchesComputer,
   useComputers,
-  useComputerDetailTab,
+  useComputer,
   usePushedConnections,
   ComputersTable,
   type FleetRow,
@@ -35,7 +35,6 @@ import {
 } from "@/features/computers/ui";
 import { KeyCreateDialog, useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
-import { useComputerTasks } from "@/features/tasks/ui";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentTime } from "@/hooks/use-current-time";
@@ -264,7 +263,7 @@ function Fleet({
               <input
                 ref={input}
                 aria-label="Filter computers"
-                placeholder="Name, user, IP or RustDesk ID"
+                placeholder="Name, user, IP, OS or client version"
                 className="h-9 w-full rounded-md border bg-muted pr-8 pl-8 text-[13px] outline-none focus:border-ring focus:bg-card focus:ring-2 focus:ring-ring/20"
                 value={query}
                 onChange={(event) => {
@@ -542,10 +541,8 @@ function ComputerList({
 }
 
 function Device({ id }: { id: string }) {
-  // Scanning a list should not fetch task histories for every previewed computer.
-  const [activity, setActivity] = useState(false);
-  const detail = useComputerDetailTab(id, useComputerTasks(id, activity));
-  return <ComputerDetailTabs detail={detail} onActivity={() => setActivity(true)} />;
+  const computer = useComputer(id);
+  return <ComputerOverview computer={computer} />;
 }
 
 function FleetSummary({ now }: { now: number }) {
