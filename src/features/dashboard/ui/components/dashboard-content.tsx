@@ -7,9 +7,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Columns2,
-  Table2,
-  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronDown,
   CircleArrowUp,
   ExternalLink,
   KeyRound,
@@ -29,101 +29,57 @@ import {
   useComputers,
   useComputer,
   usePushedConnections,
-  ComputersTable,
-  type FleetRow,
-  type FleetSort,
+  DeleteComputerDialog,
+  type ComputerListItem,
 } from "@/features/computers/ui";
 import { KeyCreateDialog, useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentTime } from "@/hooks/use-current-time";
 import { cn, relativeTime } from "@/lib/utils";
 
 const views = ["All", "Online", "Offline", "Updates"] as const;
+type FleetRow = {
+  computer: ComputerListItem;
+  seen: number;
+  online: boolean;
+  update: boolean;
+};
+
+const sortFields = ["Name", "OS", "Last seen"] as const;
 const params = {
   device: parseAsString,
   view: parseAsStringLiteral(views).withDefault("All"),
-  sort: parseAsStringLiteral(["Name", "OS", "Last seen"] as const).withDefault("Name"),
+  sort: parseAsStringLiteral(sortFields).withDefault("Name"),
   desc: parseAsBoolean,
   search: parseAsString.withDefault(""),
-  layout: parseAsStringLiteral(["split", "table"] as const),
 };
-type Layout = "split" | "table";
-const preference = "fleetctrl.layout";
 
 export function DashboardContent() {
-  const [{ layout, device }, setParams] = useQueryStates(params);
-  const [preferred, setPreferred] = useState<Layout>("split");
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(preference) === "table") setPreferred("table");
-    } catch {
-      /* Storage is optional. */
-    }
-  }, []);
-  // Direct links from pinned computers and Quick switch always open the inspector.
-  const current = layout ?? (device ? "split" : preferred);
-  function changeLayout(next: Layout, id = device) {
-    setPreferred(next);
-    void setParams({ layout: next, device: id });
-    try {
-      localStorage.setItem(preference, next);
-    } catch {
-      /* Keep the preference for this page. */
-    }
-  }
   return (
     <div className="flex h-dvh min-w-0 flex-col">
-      <SiteHeader>
-        <span className="text-sm font-medium">Fleet</span>
-        <div
-          role="group"
-          aria-label="Fleet layout"
-          className="ml-1 flex gap-0.5 rounded-lg bg-foreground/5 p-0.5 sm:ml-4"
-        >
-          {(["split", "table"] as const).map((mode) => {
-            const Icon = mode === "split" ? Columns2 : Table2;
-            const label = mode === "split" ? "Split" : "Table";
-            return (
-              <button
-                key={mode}
-                type="button"
-                aria-label={label + " view"}
-                title={label + " view"}
-                aria-pressed={current === mode}
-                onClick={() => changeLayout(mode)}
-                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-              >
-                <Icon size={15} />
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </SiteHeader>
-      <Fleet table={current === "table"} changeLayout={changeLayout} />
+      <SiteHeader page="Fleet" />
+      <Fleet />
     </div>
   );
 }
 
-function Fleet({
-  table,
-  changeLayout,
-}: {
-  table: boolean;
-  changeLayout: (layout: Layout, id?: string) => void;
-}) {
+function Fleet() {
   const computers = useComputers();
   const version = useActiveClientUpdate()?.version;
   const pushed = usePushedConnections();
   const now = useCurrentTime();
   const [{ device, view, sort, desc, search: query }, setParams] = useQueryStates(params);
-  const layout = table ? "table" : "split";
   const descending = desc ?? sort === "Last seen";
-  function sortBy(field: FleetSort) {
-    void setParams({ sort: field, desc: field === sort ? !descending : null });
-  }
   const input = useRef<HTMLInputElement>(null);
   const rows = useMemo(() => {
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -172,10 +128,11 @@ function Fleet({
   useEffect(() => {
     if (!preview && first) setPreview(first);
   }, [first, preview]);
-  const outsideFilter = selected && !filtered.some((row) => row.computer.id === selected);
+  const selectedComputer = rows.find((row) => row.computer.id === selected)?.computer;
+  const outsideFilter = selectedComputer && !filtered.some((row) => row.computer.id === selected);
   const reset = () => {
     setPreview(undefined);
-    void setParams({ view: null, device: null, search: null, layout });
+    void setParams({ view: null, device: null, search: null });
   };
 
   useEffect(() => {
@@ -205,46 +162,22 @@ function Fleet({
 
   const select = (id: string) => {
     setPreview(id);
-    void setParams({ device: id, layout }, { history: device || table ? "replace" : "push" });
+    void setParams({ device: id }, { history: device ? "replace" : "push" });
   };
 
   function filter(search: string) {
     setPreview(undefined);
-    void setParams({ search, device: null, layout });
+    void setParams({ search, device: null });
   }
   return (
     <div className="@container mx-2 flex min-h-0 flex-1 flex-col md:ml-0">
-      <div
-        className={cn(
-          "grid min-h-0 flex-1 gap-2",
-          !table && "@min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]",
-        )}
-      >
+      <div className="grid min-h-0 flex-1 gap-2 @min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]">
         <section
-          className={cn(
-            "workspace-pane flex min-h-0 flex-col",
-            !table && device && "hidden @min-[740px]:flex",
-          )}
+          className={cn("workspace-pane flex min-h-0 flex-col", device && "hidden @min-[740px]:flex")}
           aria-label="Fleet browser"
         >
           <div className="flex items-center justify-between gap-2 px-4 pt-3">
-            <h1 className="text-[15px] font-semibold">
-              Computers
-              {table && (
-                <span className="ml-2 text-sm font-normal text-muted-foreground">{filtered.length}</span>
-              )}
-            </h1>
-            {table && selected && !outsideFilter && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto h-7 text-xs"
-                onClick={() => changeLayout("split", selected)}
-              >
-                <Columns2 />
-                Inspect
-              </Button>
-            )}
+            <h1 className="text-[15px] font-semibold">Computers</h1>
             <KeyCreateDialog>
               <Button size="sm" variant="outline" className="h-7 text-xs">
                 <Plus />
@@ -252,13 +185,8 @@ function Fleet({
               </Button>
             </KeyCreateDialog>
           </div>
-          <div
-            className={cn(
-              "mx-3 my-3 flex flex-col gap-3",
-              table && "@min-[740px]:flex-row @min-[740px]:justify-between",
-            )}
-          >
-            <div className={cn("relative", table && "@min-[740px]:w-[340px]")}>
+          <div className="m-3 flex flex-col gap-3">
+            <div className="relative">
               <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
               <input
                 ref={input}
@@ -275,12 +203,8 @@ function Fleet({
                   }
                   if ((event.key === "Enter" || event.key === "ArrowDown") && filtered.length) {
                     event.preventDefault();
-                    if (table) {
-                      changeLayout("split", filtered[0].computer.id);
-                    } else {
-                      select(filtered[0].computer.id);
-                      document.getElementById("fleet-results")?.focus();
-                    }
+                    select(filtered[0].computer.id);
+                    document.getElementById("fleet-results")?.focus();
                   }
                 }}
               />
@@ -302,10 +226,7 @@ function Fleet({
               )}
             </div>
             <div
-              className={cn(
-                "flex overflow-x-auto rounded-lg bg-secondary p-[3px]",
-                table && "@min-[740px]:min-w-96",
-              )}
+              className="flex overflow-x-auto rounded-lg bg-secondary p-[3px]"
               aria-label="Connection and client filters"
               role="group"
             >
@@ -322,7 +243,7 @@ function Fleet({
                   }
                   onClick={() => {
                     setPreview(undefined);
-                    void setParams({ view: label, device: null, layout });
+                    void setParams({ view: label, device: null });
                   }}
                   className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 px-1 rounded-[6px] text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
                 >
@@ -332,38 +253,46 @@ function Fleet({
               ))}
             </div>
           </div>
-          {!table && (
-            <div className="flex items-center justify-between border-y bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
-              <span>
-                {filtered.length} {filtered.length === 1 ? "computer" : "computers"}
-              </span>
-              <button
-                type="button"
-                className="flex cursor-pointer items-center gap-1.5 hover:text-foreground"
-                aria-label={`Sorted by ${sort}. Switch sort order`}
-                onClick={() => sortBy(sort === "Name" ? "Last seen" : "Name")}
-              >
-                {sort}
-                <ArrowUpDown size={12} />
-              </button>
-            </div>
-          )}
-          {filtered.length && table ? (
-            <ComputersTable
-              rows={filtered}
-              selected={selected}
-              select={select}
-              sort={sort}
-              descending={descending}
-              onSort={sortBy}
-              onDeleted={(id) => {
-                if (id === selected) {
-                  setPreview(undefined);
-                  void setParams({ device: null });
-                }
-              }}
-            />
-          ) : filtered.length ? (
+          <div className="flex items-center justify-between border-y bg-muted/60 px-4 py-1 text-xs text-muted-foreground">
+            <span>
+              {filtered.length} {filtered.length === 1 ? "computer" : "computers"}
+            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex h-6 cursor-pointer items-center gap-1.5 hover:text-foreground"
+                  aria-label={`Sort computers by ${sort}, ${descending ? "descending" : "ascending"}`}
+                >
+                  {descending ? <ArrowDown size={13} /> : <ArrowUp size={13} />}
+                  {sort}
+                  <ChevronDown size={12} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuRadioGroup value={sort}>
+                  {sortFields.map((field) => (
+                    <DropdownMenuRadioItem
+                      key={field}
+                      value={field}
+                      onSelect={() => void setParams({ sort: field, desc: null })}
+                    >
+                      {field}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup
+                  value={descending ? "desc" : "asc"}
+                  onValueChange={(direction) => void setParams({ desc: direction === "desc" })}
+                >
+                  <DropdownMenuRadioItem value="asc">Ascending</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="desc">Descending</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {filtered.length ? (
             <ComputerList rows={filtered} selected={selected} select={select} />
           ) : (
             <div className="grid flex-1 place-content-center gap-3 p-6 text-center text-sm text-muted-foreground">
@@ -390,59 +319,68 @@ function Fleet({
           </Link>
         </section>
 
-        {!table && (
-          <section
-            className={cn("workspace-pane min-h-0 flex-col", device ? "flex" : "hidden @min-[740px]:flex")}
-            aria-label="Computer inspector"
-          >
-            <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-[13px] font-medium">
-              <button
-                className="flex items-center gap-1 @min-[740px]:hidden"
-                onClick={() => void setParams({ device: null, layout: "split" })}
-              >
-                <ArrowLeft size={16} />
-                Computers
-              </button>
-              <span className="hidden items-center gap-2 @min-[740px]:flex">
-                <Monitor size={15} />
-                Computer details
-              </span>
-              <div className="ml-auto flex items-center gap-3">
-                {selected && <PinButton id={selected} />}
-                {selected && (
-                  <Link
-                    className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
-                    href={`/computers/${encodeURIComponent(selected)}`}
-                  >
-                    Open page <ExternalLink size={13} />
-                  </Link>
-                )}
-              </div>
-            </div>
-            {outsideFilter && (
-              <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-xs">
-                Outside the current filter
-                <button
-                  className="cursor-pointer text-primary"
-                  onClick={() => {
-                    void setParams({ view: null, search: null, device: selected });
-                  }}
+        <section
+          className={cn("workspace-pane min-h-0 flex-col", device ? "flex" : "hidden @min-[740px]:flex")}
+          aria-label="Computer inspector"
+        >
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-[13px] font-medium">
+            <button
+              className="flex items-center gap-1 @min-[740px]:hidden"
+              onClick={() => void setParams({ device: null })}
+            >
+              <ArrowLeft size={16} />
+              Computers
+            </button>
+            <span className="hidden items-center gap-2 @min-[740px]:flex">
+              <Monitor size={15} />
+              Computer details
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              {selectedComputer && <PinButton id={selectedComputer.id} />}
+              {selectedComputer && (
+                <Link
+                  className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                  href={`/computers/${encodeURIComponent(selectedComputer.id)}`}
                 >
-                  Clear filters
-                </button>
-              </div>
-            )}
-            {selected ? (
-              <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
-                <Device id={selected} />
-              </div>
-            ) : (
-              <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
-                Select a computer to inspect it.
-              </div>
-            )}
-          </section>
-        )}
+                  Open page <ExternalLink size={13} />
+                </Link>
+              )}
+              {selectedComputer && (
+                <DeleteComputerDialog
+                  key={selectedComputer.id}
+                  computerId={selectedComputer.id}
+                  name={selectedComputer.name}
+                  onDeleted={() => {
+                    setPreview(undefined);
+                    void setParams({ device: null });
+                  }}
+                />
+              )}
+            </div>
+          </div>
+          {outsideFilter && (
+            <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-xs">
+              Outside the current filter
+              <button
+                className="cursor-pointer text-primary"
+                onClick={() => {
+                  void setParams({ view: null, search: null, device: selected });
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+          {selected ? (
+            <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
+              <Device id={selected} />
+            </div>
+          ) : (
+            <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
+              Select a computer to inspect it.
+            </div>
+          )}
+        </section>
       </div>
       <FleetSummary now={now} />
     </div>
