@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
+
 import { useMemo } from "react";
 import {
   getCoreRowModel,
@@ -61,21 +63,16 @@ export function AppsTable() {
 
   return (
     <div className="flex w-full flex-col gap-4 pb-10">
-      <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Apps</h2>
-          <p className="text-sm text-muted-foreground">
-            Create and deploy computer apps to groups of computers
-          </p>
-        </div>
+      <PageHeading title="Apps" description="Create apps and deploy them to groups of computers.">
         <Button asChild>
           <Link href="/apps/create">Create app</Link>
         </Button>
-      </div>
+      </PageHeading>
+
       <VirtualTable
         table={table}
         ariaLabel="Apps"
-        emptyMessage="No apps yet. Create one to start organizing computers."
+        emptyMessage="No apps yet. Create an app to start deploying software."
         isInitialLoading={query.status === "LoadingFirstPage"}
         isLoadingMore={query.status === "LoadingMore"}
         hasMore={query.status === "CanLoadMore"}

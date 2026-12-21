@@ -1,6 +1,7 @@
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { computers } from "@/features/computers/server";
-import { computerGroups, dynamicComputerGroups } from "@/features/groups/server";
+import { computerGroups, dynamicComputerGroups, membershipsOfComputer } from "@/features/groups/server";
 import type { Database } from "@/server/db/client";
 import { DomainError } from "@/server/http/errors";
 import { mapPage, paginate } from "@/server/pagination";
@@ -15,7 +16,7 @@ import {
     win32Doc,
     wingetDoc,
 } from "./dto";
-import { getReleaseAssignmentsForComputer } from "./assignments";
+import { getReleaseAssignmentsForComputer, getReleaseAssignmentsForGroups, type ReleaseAssignment } from "./assignments";
 import { takeReleaseChildren, writeReleaseChildren } from "./release-writer";
 import {
     apps,
@@ -367,6 +368,79 @@ export async function deleteRelease(db: Database, releaseId: string) {
 // ========================================
 // Install status
 // ========================================
+
+/** Resolve memberships once so the inspector uses the same group order and exclusions as the device. */
+export async function getComputerAssignments(db: Database, computerId: string) {
+    const memberships = await membershipsOfComputer(db, computerId);
+    const [staticGroups, dynamicGroups, assignedApps] = await Promise.all([
+        memberships.staticGroupIds.length
+            ? db.select({ id: computerGroups.id, name: computerGroups.displayName })
+                .from(computerGroups).where(inArray(computerGroups.id, memberships.staticGroupIds))
+                .orderBy(asc(computerGroups.displayName), asc(computerGroups.id))
+            : [],
+        memberships.dynamicGroupIds.length
+            ? db.select({ id: dynamicComputerGroups.id, name: dynamicComputerGroups.displayName })
+                .from(dynamicComputerGroups).where(inArray(dynamicComputerGroups.id, memberships.dynamicGroupIds))
+                .orderBy(asc(dynamicComputerGroups.displayName), asc(dynamicComputerGroups.id))
+            : [],
+        listComputerApps(db, computerId, memberships),
+    ]);
+    return { staticGroups, dynamicGroups, apps: assignedApps };
+}
+
+async function listComputerApps(
+    db: Database,
+    computerId: string,
+    memberships: Awaited<ReturnType<typeof membershipsOfComputer>>,
+) {
+    const assignments = await getReleaseAssignmentsForGroups(db, memberships);
+    const included = assignments.filter((item) => item.assignType === "include");
+    if (!included.length) return [];
+
+    // A report belongs to the computer/app pair and can still refer to a previous release.
+    const reported = alias(releases, "reported");
+    const rows = await db.select({
+        id: apps.id,
+        name: apps.displayName,
+        releaseId: releases.id,
+        version: releases.version,
+        reportedVersion: reported.version,
+        status: computerAppsInstalls.status,
+        statusUpdatedAt: computerAppsInstalls.statusUpdatedAt,
+        error: computerAppsInstalls.error,
+        reinstallRequestedAt: computerAppsInstalls.reinstallRequestedAt,
+    })
+        .from(releases)
+        .innerJoin(apps, eq(apps.id, releases.appId))
+        .leftJoin(computerAppsInstalls, and(
+            eq(computerAppsInstalls.appId, apps.id), eq(computerAppsInstalls.computerId, computerId),
+        ))
+        .leftJoin(reported, eq(reported.id, computerAppsInstalls.releaseId))
+        .where(and(isNull(releases.disabledAt), inArray(releases.id, included.map((item) => item.releaseId))));
+
+    // The Windows client uses the last active release sent for each app, not the highest version.
+    const byRelease = new Map(rows.map((row) => [row.releaseId, row]));
+    const targets = new Map<string, (typeof rows)[number] & { action: ReleaseAssignment["action"] }>();
+    for (const assignment of included) {
+        const row = byRelease.get(assignment.releaseId);
+        if (row) targets.set(row.id, { ...row, action: assignment.action });
+    }
+    return [...targets.values()]
+        .sort((a, b) =>
+            Number(b.status === "ERROR") - Number(a.status === "ERROR")
+            || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        .map((row) => ({
+            id: row.id,
+            name: row.name,
+            action: row.action,
+            version: row.version,
+            status: row.status,
+            reportedVersion: row.reportedVersion,
+            statusUpdatedAt: row.statusUpdatedAt?.getTime(),
+            error: row.status === "ERROR" ? row.error : null,
+            reinstallPending: row.reinstallRequestedAt !== null,
+        }));
+}
 
 export async function getInstallStatusSummary(db: Database, appId: string) {
     const rows = await db

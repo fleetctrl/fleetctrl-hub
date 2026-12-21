@@ -1,7 +1,7 @@
 "use client";
 
 // Public UI API of the apps feature.
-export { useApp, useApps, useReleasesPaginated } from "./api";
+export { useApp, useApps, useComputerAssignments, useReleasesPaginated } from "./api";
 export { AppsTable } from "./components/table/apps-table";
 export { AppCreateForm } from "./components/create/app-create-form";
 export { EditAppSheet } from "./components/detail/releases/app-edit-app-sheet";
@@ -10,3 +10,4 @@ export { AppReleasesTable } from "./components/detail/releases/app-releases-tabl
 export { ReinstallAppButton } from "./components/detail/reinstall-app-button";
 export { DeviceInstallStatusTable } from "./components/table/device-install-status-table";
 export { useDeviceInstallStatus } from "./hooks/use-device-install-status";
+export { AssignedApps, ComputerGroups } from "./components/detail/computer-assignments";

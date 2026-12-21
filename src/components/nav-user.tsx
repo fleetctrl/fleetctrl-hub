@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   IconDotsVertical,
   IconLogout,
@@ -28,9 +28,11 @@ import { authClient } from "@/features/auth/ui";
 import Link from "next/link";
 
 export function NavUser() {
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const router = useRouter();
   const { data: session, refetch } = authClient.useSession();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const logout = async () => {
@@ -48,8 +50,11 @@ export function NavUser() {
     router.refresh();
   };
 
-  const email = session?.user?.email ?? "Loading...";
-  const name = session?.user?.name ?? email;
+  if (!mounted || !session?.user) {
+    return <div className="h-12" aria-label="Loading account" aria-busy="true" />;
+  }
+  const email = session.user.email;
+  const name = session.user.name || email;
   const initials = name.charAt(0).toUpperCase();
 
   return (
@@ -61,9 +66,9 @@ export function NavUser() {
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="h-8 w-8 rounded-lg grayscale">
+              <Avatar className="h-8 w-8 rounded-lg">
                 <AvatarImage src="" alt={name} />
-                <AvatarFallback className="rounded-lg">
+                <AvatarFallback className="rounded-lg bg-accent font-semibold text-accent-foreground">
                   {initials}
                 </AvatarFallback>
               </Avatar>
@@ -86,7 +91,7 @@ export function NavUser() {
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                 <Avatar className="h-8 w-8 rounded-lg">
                   <AvatarImage src="" alt={name} />
-                  <AvatarFallback className="rounded-lg">
+                  <AvatarFallback className="rounded-lg bg-accent font-semibold text-accent-foreground">
                     {initials}
                   </AvatarFallback>
                 </Avatar>
@@ -101,7 +106,7 @@ export function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem asChild>
-                <Link href="/account">
+                <Link href="/account" onClick={() => setOpenMobile(false)}>
                   <IconUserCircle />
                   Account
                 </Link>

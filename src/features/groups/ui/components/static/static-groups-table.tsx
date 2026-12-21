@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeading } from "@/components/page-heading";
+
 import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
@@ -67,18 +69,12 @@ export function StaticGroupsTable() {
         open={isDialogOpen}
         onOpenChange={(open) => !open && closeDialog()}
       >
-        <DialogTrigger asChild>
-          <div className="flex flex-col items-center gap-1 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Computer Groups</h2>
-              <p className="text-sm text-muted-foreground">
-                Organize devices into named groups to streamline policy
-                management.
-              </p>
-            </div>
+        <PageHeading title="Static groups" description="Choose which computers belong to each group.">
+          <DialogTrigger asChild>
             <Button onClick={openCreateDialog}>Create group</Button>
-          </div>
-        </DialogTrigger>
+          </DialogTrigger>
+        </PageHeading>
+
         <DialogContent className="sm:max-w-xl">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">

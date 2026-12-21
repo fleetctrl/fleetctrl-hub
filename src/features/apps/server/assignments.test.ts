@@ -4,8 +4,9 @@ import { computers } from "@/features/computers/server";
 import { refreshAllDynamicGroups } from "@/features/groups/server";
 import { dynamicComputerGroups } from "@/features/groups/server/schema";
 import { createTestDatabase, type TestDatabase } from "@/server/testing/db";
+import { getComputerAssignments } from "./admin.service";
 import { getAssignedApps } from "./device.service";
-import { apps, dynamicGroupReleases, releases } from "./schema";
+import { apps, computerAppsInstalls, dynamicGroupReleases, releases } from "./schema";
 
 let t: TestDatabase;
 
@@ -42,4 +43,44 @@ describe("order of assigned releases", () => {
         await t.db.transaction((tx) => refreshAllDynamicGroups(tx));
         expect(await order()).toEqual(expected);
     });
+});
+
+test("the computer inspector resolves the client's target and keeps a previous version's status separate", async () => {
+    const { db } = t;
+    const [pc, other] = await db.insert(computers).values([{ name: "pc", os: "Windows" }, { name: "other" }]).returning();
+    const [app] = await db.insert(apps).values({ displayName: "Editor", publisher: "P", autoUpdate: false }).returning();
+    const ruleExpression = { property: "os", operator: "contains", value: "Windows" } as const;
+    const [group, excluded] = await db.insert(dynamicComputerGroups).values([
+        { displayName: "Windows PCs", ruleExpression },
+        { displayName: "Testers", ruleExpression },
+    ]).returning();
+    await db.transaction((tx) => refreshAllDynamicGroups(tx));
+
+    for (const [index, version] of ["3", "2", "4", "5"].entries()) {
+        await db.insert(releases).values({
+            id: version, appId: app.id, version, versionSortKey: version, installerType: "winget",
+            uninstallPrevious: false, disabledAt: version === "5" ? new Date() : null,
+        });
+        await db.insert(dynamicGroupReleases).values({
+            releaseId: version, groupId: group.id, assignType: "include",
+            action: version === "2" ? "uninstall" : "install", createdAt: new Date(1000 * index),
+        });
+    }
+    await db.insert(dynamicGroupReleases).values({
+        releaseId: "4", groupId: excluded.id, assignType: "exclude", action: "install",
+    });
+    await db.insert(computerAppsInstalls).values([
+        { computerId: pc.id, appId: app.id, releaseId: "3", status: "ERROR", error: "Exit code 1603", reinstallRequestedAt: new Date(5000) },
+        { computerId: other.id, appId: app.id, releaseId: "3", status: "INSTALLED" },
+    ]);
+
+    const result = await getComputerAssignments(db, pc.id);
+    expect(result.dynamicGroups.map((item) => item.name)).toEqual(["Testers", "Windows PCs"]);
+    expect(result.apps).toEqual([expect.objectContaining({
+        id: app.id, version: "2", action: "uninstall", status: "ERROR",
+        reportedVersion: "3", error: "Exit code 1603", reinstallPending: true,
+    })]);
+    expect(await getComputerAssignments(db, other.id)).toEqual({ apps: [], staticGroups: [], dynamicGroups: [] });
+    await db.update(releases).set({ disabledAt: new Date() });
+    expect((await getComputerAssignments(db, pc.id)).apps).toEqual([]);
 });

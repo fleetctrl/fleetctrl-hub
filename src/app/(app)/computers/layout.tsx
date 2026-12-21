@@ -3,6 +3,6 @@ import { globalMetaTitle } from "@/lib/meta";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: `Computers - ${globalMetaTitle}`,
+  title: `Fleet - ${globalMetaTitle}`,
 };
 export default BlankLayout;

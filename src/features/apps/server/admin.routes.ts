@@ -7,6 +7,7 @@ import {
     createRelease,
     deleteRelease,
     getApp,
+    getComputerAssignments,
     getInstallStatusSummary,
     listAppsTable,
     listAppsTablePaginated,
@@ -30,6 +31,7 @@ export function appsAdminRoutes(deps: AppDeps) {
             c.json(await updateRelease(db, c.req.param("releaseId"), c.req.valid("json"))))
         .delete("/releases/:releaseId", async (c) => c.json(await deleteRelease(db, c.req.param("releaseId"))))
         .post("/installs/:installId/reinstall", async (c) => c.json(await requestReinstall(db, c.req.param("installId"))))
+        .get("/computer/:computerId", async (c) => c.json(await getComputerAssignments(db, c.req.param("computerId"))))
         .get("/:id", async (c) => c.json(await getApp(db, c.req.param("id"))))
         .patch("/:id", validate("json", updateAppSchema), async (c) =>
             c.json(await updateApp(db, c.req.param("id"), c.req.valid("json"))))

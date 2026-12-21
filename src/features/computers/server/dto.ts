@@ -10,7 +10,6 @@ export function toComputerListItem(c: ComputerRow) {
         id: c.id,
         deviceId: c.id,
         name: c.name,
-        rustdeskId: opt(c.rustdeskId),
         ip: opt(c.ip),
         os: opt(c.os),
         osVersion: opt(c.osVersion),
@@ -26,7 +25,6 @@ export function toComputerTableRow(c: ComputerRow) {
     return {
         id: c.id,
         deviceId: c.id,
-        rustdeskID: opt(c.rustdeskId),
         name: c.name,
         ip: opt(c.ip),
         os: opt(c.os),
@@ -43,7 +41,6 @@ export function toComputerDetail(c: ComputerRow) {
         id: c.id,
         deviceId: c.id,
         name: c.name,
-        rustdeskId: opt(c.rustdeskId),
         ip: opt(c.ip),
         os: opt(c.os),
         osVersion: opt(c.osVersion),

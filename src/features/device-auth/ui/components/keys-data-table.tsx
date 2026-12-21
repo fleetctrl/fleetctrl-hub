@@ -4,6 +4,8 @@ import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 
 import { VirtualTable } from "@/components/virtual-table";
 import { useEnrollmentTokensPaginated } from "../api";
+import { PageHeading } from "@/components/page-heading";
+import { Button } from "@/components/ui/button";
 import CreateNewKeyDialog from "./key-create-dialog";
 import { keysColumns } from "./keys-columns";
 
@@ -20,7 +22,11 @@ export function KeysTable() {
 
   return (
     <div className="flex w-full flex-col gap-5">
-      <CreateNewKeyDialog />
+      <PageHeading title="Enrollment keys" description="Manage access for new computers.">
+        <CreateNewKeyDialog>
+          <Button>Create enrollment key</Button>
+        </CreateNewKeyDialog>
+      </PageHeading>
       <VirtualTable
         table={table}
         pinnedEndColumns={1}

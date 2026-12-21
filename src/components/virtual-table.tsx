@@ -112,6 +112,7 @@ export function VirtualTable<TData>({
     start: false,
     end: false,
     scrollbarWidth: 0,
+    viewportWidth: 0,
   });
   const rows = table.getRowModel().rows;
   const loadingRef = useRef(false);
@@ -147,11 +148,13 @@ export function VirtualTable<TData>({
         start: scrollElement.scrollLeft > 0,
         end: scrollElement.scrollLeft < scrollElement.scrollWidth - scrollElement.clientWidth - 1,
         scrollbarWidth,
+        viewportWidth: scrollElement.clientWidth,
       };
       setPinShadows((current) =>
         current.start === nextShadows.start &&
         current.end === nextShadows.end &&
-        current.scrollbarWidth === nextShadows.scrollbarWidth
+        current.scrollbarWidth === nextShadows.scrollbarWidth &&
+          current.viewportWidth === nextShadows.viewportWidth
           ? current
           : nextShadows
       );
@@ -199,7 +202,9 @@ export function VirtualTable<TData>({
   const visibleColumns = table.getVisibleLeafColumns();
   const columnCount = Math.max(visibleColumns.length, 1);
   const hasData = rows.length > 0;
-  const startCount = hasData
+  // Leave room to scroll through the middle columns on narrow screens.
+  const pinStart = hasData && pinShadows.viewportWidth >= 640;
+  const startCount = pinStart
     ? Math.min(Math.max(0, pinnedStartColumns), visibleColumns.length)
     : 0;
   const endCount = Math.min(
@@ -252,7 +257,7 @@ export function VirtualTable<TData>({
   };
 
   return (
-    <div className={cn("relative overflow-hidden rounded-sm border bg-card", className)}>
+    <div className={cn("relative overflow-hidden rounded-xl border bg-card shadow-xs", className)}>
       {startCount > 0 && pinShadows.start ? (
         <div
           aria-hidden="true"
@@ -299,7 +304,7 @@ export function VirtualTable<TData>({
                     <TableHead
                       key={header.id}
                       className={cn(
-                        "relative bg-muted after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border after:content-['']",
+                        "relative bg-muted text-muted-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border after:content-['']",
                       )}
                       style={pinned?.style}
                     >

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { tasks as taskTable } from "@/server/db/schema";
 import { TestDevice } from "@/server/testing/device";
 import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
@@ -48,6 +49,19 @@ describe("admin API", () => {
         expect(body).toEqual({ page: [expect.objectContaining({ id: device.deviceId, deviceId: device.deviceId, name: "flow-pc" })], continueCursor: expect.any(String), isDone: true });
         expect((await admin("GET", `/computers/${device.deviceId}`)).body).toEqual(expect.objectContaining({ id: device.deviceId, createdAt: expect.any(Number) }));
         expect((await admin("GET", "/computers/nope")).body).toBeNull();
+    });
+
+    test("legacy inventory sync remains compatible without exposing remote access IDs in the dashboard", async () => {
+        const response = await device.call("PATCH", "/computer/rustdesk-sync", { body: { rustdesk_id: "123456789" } });
+        expect(response.status).toBe(200);
+        const list = (await admin("GET", "/computers/all")).body;
+        const table = (await admin("GET", "/computers?numItems=10")).body;
+        const detail = (await admin("GET", `/computers/${device.deviceId}`)).body;
+        for (const computer of [list[0], table.page[0], detail]) {
+            expect(computer.id).toBe(device.deviceId);
+            expect(computer).not.toHaveProperty("rustdeskId");
+            expect(computer).not.toHaveProperty("rustdeskID");
+        }
     });
 
     test("domain errors keep their message", async () => {
@@ -126,6 +140,17 @@ describe("win32 app delivery", () => {
         }]);
     });
 
+    test("Fleet lists the assigned app before the first status report", async () => {
+        const { status, body } = await admin("GET", `/apps/computer/${device.deviceId}`);
+        expect(status).toBe(200);
+        expect(body.staticGroups).toEqual([{ id: expect.any(String), name: "Office" }]);
+        expect(body.dynamicGroups).toEqual([]);
+        expect(body.apps).toEqual([{
+            id: appId, name: "Editor", action: "install", version: "1.2.3",
+            status: null, reportedVersion: null, error: null, reinstallPending: false,
+        }]);
+    });
+
     test("binaries are streamed with Content-Type and Content-Length", async () => {
         const download = await device.call("GET", `/apps/download/${releaseId}`);
         expect(download.status).toBe(200);
@@ -152,6 +177,10 @@ describe("win32 app delivery", () => {
         const report = await device.call("PATCH", `/apps/release/${releaseId}/state`, { body: { status: "INSTALLED", installed_at: installedAt } });
         expect(await report.json()).toEqual({ status: "ok" });
 
+        const fleet = await admin("GET", `/apps/computer/${device.deviceId}`);
+        expect(fleet.body.apps).toEqual([expect.objectContaining({
+            id: appId, status: "INSTALLED", reportedVersion: "1.2.3", statusUpdatedAt: expect.any(Number),
+        })]);
         const summary = await admin("GET", `/apps/${appId}/installs/summary`);
         expect(summary.body).toEqual({ total: 1, byStatus: { PENDING: 0, INSTALLING: 0, INSTALLED: 1, ERROR: 0, UNINSTALLED: 0 } });
         const page = await admin("GET", `/apps/${appId}/installs?numItems=10`);
@@ -218,12 +247,27 @@ describe("client self-update", () => {
 });
 
 describe("tasks", () => {
-    test("admin-created tasks reach the device and report back", async () => {
-        const { body } = await admin("POST", "/tasks", { computerId: device.deviceId, taskType: "SET_PASSWD", taskData: { password: "x" } });
+    test.each(["SET_PASSWD", "SET_NETWORK_STRING"])("admin cannot queue %s", async (taskType) => {
+        const taskData = taskType === "SET_PASSWD" ? { password: "x" } : { networkString: "x" };
+        const response = await admin("POST", "/tasks", { computerId: device.deviceId, taskType, taskData });
+        expect(response.status).toBe(410);
+        expect(await (await device.call("GET", "/tasks")).json()).toEqual({ tasks: [] });
+    });
+
+    test("previously queued tasks reach the device and report back", async () => {
+        if (!device.deviceId) throw new Error("Missing enrolled device");
+        const [body] = await server.db.insert(taskTable).values({
+            computerId: device.deviceId,
+            taskType: "SET_PASSWD",
+            status: "PENDING",
+            taskData: { password: "x" },
+        }).returning({ id: taskTable.id });
         const { tasks } = await (await device.call("GET", "/tasks")).json();
         expect(tasks).toEqual([{ id: body.id, created_at: expect.any(Number), status: "PENDING", task: "SET_PASSWD", task_data: { password: "x" } }]);
         expect(await (await device.call("PATCH", `/task/${body.id}`, { body: { status: "SUCCESS" } })).json()).toEqual({ status: "ok" });
-        expect((await admin("GET", `/tasks/computer/${device.deviceId}`)).body).toEqual([expect.objectContaining({ id: body.id, status: "SUCCESS", finishAt: expect.any(Number) })]);
+        const history = (await admin("GET", `/tasks/computer/${device.deviceId}`)).body;
+        expect(history).toEqual([expect.objectContaining({ id: body.id, status: "SUCCESS", finishAt: expect.any(Number) })]);
+        expect(history[0]).not.toHaveProperty("taskData");
         expect((await device.call("PATCH", "/task/unknown", { body: { status: "SUCCESS" } })).status).toBe(500);
     });
 });

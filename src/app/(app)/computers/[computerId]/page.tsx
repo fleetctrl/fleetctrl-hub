@@ -1,17 +1,29 @@
 "use client";
 import PageWrapper from "@/components/page-wrapper";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
-import { ComputerDetailTabs, useComputerDetailTab } from "@/features/computers/ui";
-import { useComputerTasks } from "@/features/tasks/ui";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { ComputerInspector, useInspectorTab } from "@/features/dashboard/ui";
+import { useComputer } from "@/features/computers/ui";
 import { useParams } from "next/navigation";
-
 
 export default function Computer() {
   const params = useParams();
   const computerId = params.computerId as string;
 
-  const detail = useComputerDetailTab(computerId, useComputerTasks(computerId));
-  const title = detail.status === "loading" ? "Loading..." : detail.status === "notFound" ? "Error" : detail.computer.name;
+  const computer = useComputer(computerId);
+  const tab = useInspectorTab();
+  const title =
+    computer === undefined
+      ? "Loading..."
+      : computer === null
+        ? "Computer not found"
+        : computer.name || "Unnamed computer";
 
   return (
     <PageWrapper
@@ -19,7 +31,11 @@ export default function Computer() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink href="/computers">Computers</BreadcrumbLink>
+              <BreadcrumbLink
+                href={`/dashboard?device=${encodeURIComponent(computerId)}${tab.value === "overview" ? "" : `&tab=${tab.value}`}`}
+              >
+                Fleet
+              </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
@@ -29,7 +45,7 @@ export default function Computer() {
         </Breadcrumb>
       }
     >
-      <ComputerDetailTabs detail={detail} />
+      <ComputerInspector key={computerId} computer={computer} tab={tab} />
     </PageWrapper>
   );
 }

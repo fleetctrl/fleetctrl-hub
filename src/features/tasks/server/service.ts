@@ -55,7 +55,6 @@ function toTaskItem(task: TaskRow) {
         createdAt: task.createdAt.getTime(),
         status: task.status,
         taskType: task.taskType,
-        taskData: task.taskData ?? undefined,
         error: task.error ?? undefined,
         startedAt: task.startedAt?.getTime(),
         finishAt: task.finishAt?.getTime(),
@@ -69,15 +68,4 @@ export async function getTasksByComputer(db: Database, computerId: string) {
         .where(eq(tasks.computerId, computerId))
         .orderBy(asc(tasks.createdAt), asc(tasks.id));
     return rows.map(toTaskItem);
-}
-
-export async function createTask(
-    db: Database,
-    args: { computerId: string; taskType: TaskRow["taskType"]; taskData?: unknown },
-) {
-    const [row] = await db
-        .insert(tasks)
-        .values({ computerId: args.computerId, taskType: args.taskType, status: "PENDING", taskData: args.taskData ?? null })
-        .returning({ id: tasks.id });
-    return { id: row.id };
 }
