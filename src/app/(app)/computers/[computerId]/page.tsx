@@ -8,8 +8,8 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { ComputerAssignments } from "@/features/apps/ui";
-import { ComputerOverview, useComputer } from "@/features/computers/ui";
+import { ComputerInspector, useInspectorTab } from "@/features/dashboard/ui";
+import { useComputer } from "@/features/computers/ui";
 import { useParams } from "next/navigation";
 
 export default function Computer() {
@@ -17,6 +17,7 @@ export default function Computer() {
   const computerId = params.computerId as string;
 
   const computer = useComputer(computerId);
+  const tab = useInspectorTab();
   const title =
     computer === undefined
       ? "Loading..."
@@ -30,7 +31,9 @@ export default function Computer() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink href={`/dashboard?device=${encodeURIComponent(computerId)}`}>
+              <BreadcrumbLink
+                href={`/dashboard?device=${encodeURIComponent(computerId)}${tab.value === "overview" ? "" : `&tab=${tab.value}`}`}
+              >
                 Fleet
               </BreadcrumbLink>
             </BreadcrumbItem>
@@ -42,9 +45,7 @@ export default function Computer() {
         </Breadcrumb>
       }
     >
-      <ComputerOverview computer={computer}>
-        <ComputerAssignments key={computerId} computerId={computerId} />
-      </ComputerOverview>
+      <ComputerInspector key={computerId} computer={computer} tab={tab} />
     </PageWrapper>
   );
 }

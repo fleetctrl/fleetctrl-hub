@@ -20,10 +20,10 @@ import {
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { PinButton } from "./pinned-computers";
-import { ComputerAssignments, useApps } from "@/features/apps/ui";
+import { ComputerInspector, useInspectorTab } from "./computer-inspector";
+import { useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
-  ComputerOverview,
   isOnline,
   matchesComputer,
   useComputers,
@@ -74,6 +74,7 @@ export function DashboardContent() {
 }
 
 function Fleet() {
+  const tab = useInspectorTab();
   const computers = useComputers();
   const version = useActiveClientUpdate()?.version;
   const pushed = usePushedConnections();
@@ -340,7 +341,7 @@ function Fleet() {
               {selectedComputer && (
                 <Link
                   className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
-                  href={`/computers/${encodeURIComponent(selectedComputer.id)}`}
+                  href={`/computers/${encodeURIComponent(selectedComputer.id)}${tab.value === "overview" ? "" : `?tab=${tab.value}`}`}
                 >
                   Open page <ExternalLink size={13} />
                 </Link>
@@ -373,7 +374,7 @@ function Fleet() {
           )}
           {selected ? (
             <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
-              <Device id={selected} />
+              <Device id={selected} tab={tab} />
             </div>
           ) : (
             <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
@@ -478,13 +479,9 @@ function ComputerList({
   );
 }
 
-function Device({ id }: { id: string }) {
+function Device({ id, tab }: { id: string; tab: ReturnType<typeof useInspectorTab> }) {
   const computer = useComputer(id);
-  return (
-    <ComputerOverview computer={computer}>
-      <ComputerAssignments computerId={id} />
-    </ComputerOverview>
-  );
+  return <ComputerInspector computer={computer} tab={tab} />;
 }
 
 function FleetSummary({ now }: { now: number }) {
