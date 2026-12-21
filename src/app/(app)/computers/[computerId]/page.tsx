@@ -19,7 +19,7 @@ export default function Computer() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink href="/computers">Computers</BreadcrumbLink>
+              <BreadcrumbLink href={`/dashboard?device=${encodeURIComponent(computerId)}`}>Fleet</BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem>

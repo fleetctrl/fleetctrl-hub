@@ -2,11 +2,13 @@
 
 import { useMemo, useRef, useState, useEffect } from "react";
 import Link from "next/link";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { parseAsBoolean, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
   ArrowUpRight,
+  Columns2,
+  Table2,
   ArrowUpDown,
   CircleArrowUp,
   ExternalLink,
@@ -16,6 +18,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { SiteHeader } from "@/components/site-header";
 import { PinButton } from "./pinned-computers";
 import { useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
@@ -26,7 +29,9 @@ import {
   useComputers,
   useComputerDetailTab,
   usePushedConnections,
-  type ComputerListItem,
+  ComputersTable,
+  type FleetRow,
+  type FleetSort,
 } from "@/features/computers/ui";
 import { KeyCreateDialog, useEnrollmentTokens } from "@/features/device-auth/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
@@ -40,22 +45,86 @@ const views = ["All", "Online", "Offline", "Updates"] as const;
 const params = {
   device: parseAsString,
   view: parseAsStringLiteral(views).withDefault("All"),
-  sort: parseAsStringLiteral(["Name", "Last seen"] as const).withDefault("Name"),
+  sort: parseAsStringLiteral(["Name", "OS", "Last seen"] as const).withDefault("Name"),
+  desc: parseAsBoolean,
+  search: parseAsString.withDefault(""),
+  layout: parseAsStringLiteral(["split", "table"] as const),
 };
-type Row = {
-  computer: ComputerListItem;
-  online: boolean;
-  seen: number;
-  update: boolean;
-};
+type Layout = "split" | "table";
+const preference = "fleetctrl.layout";
 
 export function DashboardContent() {
+  const [{ layout, device }, setParams] = useQueryStates(params);
+  const [preferred, setPreferred] = useState<Layout>("split");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(preference) === "table") setPreferred("table");
+    } catch {
+      /* Storage is optional. */
+    }
+  }, []);
+  // Direct links from pinned computers and Quick switch always open the inspector.
+  const current = layout ?? (device ? "split" : preferred);
+  function changeLayout(next: Layout, id = device) {
+    setPreferred(next);
+    void setParams({ layout: next, device: id });
+    try {
+      localStorage.setItem(preference, next);
+    } catch {
+      /* Keep the preference for this page. */
+    }
+  }
+  return (
+    <div className="flex h-dvh min-w-0 flex-col">
+      <SiteHeader>
+        <span className="text-sm font-medium">Fleet</span>
+        <div
+          role="group"
+          aria-label="Fleet layout"
+          className="ml-1 flex gap-0.5 rounded-lg bg-foreground/5 p-0.5 sm:ml-4"
+        >
+          {(["split", "table"] as const).map((mode) => {
+            const Icon = mode === "split" ? Columns2 : Table2;
+            const label = mode === "split" ? "Split" : "Table";
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-label={label + " view"}
+                title={label + " view"}
+                aria-pressed={current === mode}
+                onClick={() => changeLayout(mode)}
+                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+              >
+                <Icon size={15} />
+                <span className="hidden sm:inline">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </SiteHeader>
+      <Fleet table={current === "table"} changeLayout={changeLayout} />
+    </div>
+  );
+}
+
+function Fleet({
+  table,
+  changeLayout,
+}: {
+  table: boolean;
+  changeLayout: (layout: Layout, id?: string) => void;
+}) {
   const computers = useComputers();
   const version = useActiveClientUpdate()?.version;
   const pushed = usePushedConnections();
   const now = useCurrentTime();
-  const [{ device, view, sort }, setParams] = useQueryStates(params);
-  const [query, setQuery] = useState("");
+  const [{ device, view, sort, desc, search: query }, setParams] = useQueryStates(params);
+  const layout = table ? "table" : "split";
+  const descending = desc ?? sort === "Last seen";
+  function sortBy(field: FleetSort) {
+    void setParams({ sort: field, desc: field === sort ? !descending : null });
+  }
   const input = useRef<HTMLInputElement>(null);
   const rows = useMemo(() => {
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -69,11 +138,17 @@ export function DashboardContent() {
           update: !!version && computer.clientVersion !== version,
         };
       })
-      .sort(
-        (a, b) =>
-          (sort === "Last seen" ? b.seen - a.seen : 0) || collator.compare(a.computer.name, b.computer.name),
-      );
-  }, [computers, now, pushed, version, sort]);
+      .sort((a, b) => {
+        const name = collator.compare(a.computer.name, b.computer.name);
+        const comparison =
+          sort === "Last seen"
+            ? a.seen - b.seen
+            : sort === "OS"
+              ? collator.compare(a.computer.os ?? "", b.computer.os ?? "")
+              : name;
+        return (descending ? -comparison : comparison) || name;
+      });
+  }, [computers, now, pushed, version, sort, descending]);
 
   const online = rows.filter((row) => row.online).length;
   const counts = {
@@ -94,15 +169,14 @@ export function DashboardContent() {
   // Keep the preview on the same machine while heartbeats reorder the list.
   const [preview, setPreview] = useState<string>();
   const first = filtered[0]?.computer.id;
-  const selected = device ?? preview ?? first;
+  const selected = device ?? (preview && rows.some((row) => row.computer.id === preview) ? preview : first);
   useEffect(() => {
     if (!preview && first) setPreview(first);
   }, [first, preview]);
   const outsideFilter = selected && !filtered.some((row) => row.computer.id === selected);
   const reset = () => {
     setPreview(undefined);
-    setQuery("");
-    void setParams({ view: null, device: null });
+    void setParams({ view: null, device: null, search: null, layout });
   };
 
   useEffect(() => {
@@ -132,18 +206,46 @@ export function DashboardContent() {
 
   const select = (id: string) => {
     setPreview(id);
-    void setParams({ device: id }, { history: device ? "replace" : "push" });
+    void setParams({ device: id, layout }, { history: device || table ? "replace" : "push" });
   };
 
+  function filter(search: string) {
+    setPreview(undefined);
+    void setParams({ search, device: null, layout });
+  }
   return (
     <div className="@container mx-2 flex min-h-0 flex-1 flex-col md:ml-0">
-      <div className="grid min-h-0 flex-1 gap-2 @min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]">
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 gap-2",
+          !table && "@min-[740px]:grid-cols-[minmax(325px,34%)_minmax(0,1fr)]",
+        )}
+      >
         <section
-          className={cn("workspace-pane flex min-h-0 flex-col", device && "hidden @min-[740px]:flex")}
-          aria-label="Fleet computers"
+          className={cn(
+            "workspace-pane flex min-h-0 flex-col",
+            !table && device && "hidden @min-[740px]:flex",
+          )}
+          aria-label="Fleet browser"
         >
           <div className="flex items-center justify-between gap-2 px-4 pt-3">
-            <h1 className="text-[15px] font-semibold">Computers</h1>
+            <h1 className="text-[15px] font-semibold">
+              Computers
+              {table && (
+                <span className="ml-2 text-sm font-normal text-muted-foreground">{filtered.length}</span>
+              )}
+            </h1>
+            {table && selected && !outsideFilter && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto h-7 text-xs"
+                onClick={() => changeLayout("split", selected)}
+              >
+                <Columns2 />
+                Inspect
+              </Button>
+            )}
             <KeyCreateDialog>
               <Button size="sm" variant="outline" className="h-7 text-xs">
                 <Plus />
@@ -151,91 +253,118 @@ export function DashboardContent() {
               </Button>
             </KeyCreateDialog>
           </div>
-          <div className="relative mx-3 my-3">
-            <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-            <input
-              ref={input}
-              aria-label="Filter computers"
-              placeholder="Name, user, IP or RustDesk ID"
-              className="h-9 w-full rounded-md border bg-muted pr-8 pl-8 text-[13px] outline-none focus:border-ring focus:bg-card focus:ring-2 focus:ring-ring/20"
-              value={query}
-              onChange={(event) => {
-                setPreview(undefined);
-                setQuery(event.target.value);
-                if (device) void setParams({ device: null });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
+          <div
+            className={cn(
+              "mx-3 my-3 flex flex-col gap-3",
+              table && "@min-[740px]:flex-row @min-[740px]:justify-between",
+            )}
+          >
+            <div className={cn("relative", table && "@min-[740px]:w-[340px]")}>
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+              <input
+                ref={input}
+                aria-label="Filter computers"
+                placeholder="Name, user, IP or RustDesk ID"
+                className="h-9 w-full rounded-md border bg-muted pr-8 pl-8 text-[13px] outline-none focus:border-ring focus:bg-card focus:ring-2 focus:ring-ring/20"
+                value={query}
+                onChange={(event) => {
+                  filter(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    filter("");
+                  }
+                  if ((event.key === "Enter" || event.key === "ArrowDown") && filtered.length) {
+                    event.preventDefault();
+                    if (table) {
+                      changeLayout("split", filtered[0].computer.id);
+                    } else {
+                      select(filtered[0].computer.id);
+                      document.getElementById("fleet-results")?.focus();
+                    }
+                  }
+                }}
+              />
+              {query ? (
+                <button
+                  className="absolute inset-y-0 right-0 grid w-9 place-items-center text-muted-foreground"
+                  aria-label="Clear filter"
+                  onClick={() => {
+                    filter("");
+                    input.current?.focus();
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none absolute top-2 right-3 text-xs text-muted-foreground">
+                  /
+                </kbd>
+              )}
+            </div>
+            <div
+              className={cn(
+                "flex overflow-x-auto rounded-lg bg-secondary p-[3px]",
+                table && "@min-[740px]:min-w-96",
+              )}
+              aria-label="Connection and client filters"
+              role="group"
+            >
+              {views.map((label) => (
+                <button
+                  key={label}
+                  aria-pressed={view === label}
+                  title={
+                    label === "Updates"
+                      ? version
+                        ? "Client version differs from " + version
+                        : "No active client version"
+                      : label
+                  }
+                  onClick={() => {
+                    setPreview(undefined);
+                    void setParams({ view: label, device: null, layout });
+                  }}
+                  className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 px-1 rounded-[6px] text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
+                >
+                  {label}
+                  <span className="text-[11px] font-normal tabular-nums">{counts[label]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {!table && (
+            <div className="flex items-center justify-between border-y bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
+              <span>
+                {filtered.length} {filtered.length === 1 ? "computer" : "computers"}
+              </span>
+              <button
+                type="button"
+                className="flex cursor-pointer items-center gap-1.5 hover:text-foreground"
+                aria-label={`Sorted by ${sort}. Switch sort order`}
+                onClick={() => sortBy(sort === "Name" ? "Last seen" : "Name")}
+              >
+                {sort}
+                <ArrowUpDown size={12} />
+              </button>
+            </div>
+          )}
+          {filtered.length && table ? (
+            <ComputersTable
+              rows={filtered}
+              selected={selected}
+              select={select}
+              sort={sort}
+              descending={descending}
+              onSort={sortBy}
+              onDeleted={(id) => {
+                if (id === selected) {
                   setPreview(undefined);
-                  setQuery("");
-                }
-                if ((event.key === "Enter" || event.key === "ArrowDown") && filtered.length) {
-                  event.preventDefault();
-                  select(filtered[0].computer.id);
-                  document.getElementById("fleet-results")?.focus();
+                  void setParams({ device: null });
                 }
               }}
             />
-            {query ? (
-              <button
-                className="absolute inset-y-0 right-0 grid w-9 place-items-center text-muted-foreground"
-                aria-label="Clear filter"
-                onClick={() => {
-                  setPreview(undefined);
-                  setQuery("");
-                  input.current?.focus();
-                }}
-              >
-                <X size={14} />
-              </button>
-            ) : (
-              <kbd className="pointer-events-none absolute top-2 right-3 text-xs text-muted-foreground">
-                /
-              </kbd>
-            )}
-          </div>
-          <div
-            className="mx-3 mb-3 flex overflow-x-auto rounded-lg bg-secondary p-[3px]"
-            aria-label="Connection and client filters"
-            role="group"
-          >
-            {views.map((label) => (
-              <button
-                key={label}
-                aria-pressed={view === label}
-                title={
-                  label === "Updates"
-                    ? version
-                      ? "Client version differs from " + version
-                      : "No active client version"
-                    : label
-                }
-                onClick={() => {
-                  setPreview(undefined);
-                  void setParams({ view: label, device: null });
-                }}
-                className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 px-1 rounded-[6px] text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
-              >
-                {label}
-                <span className="text-[11px] font-normal tabular-nums">{counts[label]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center justify-between border-y bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
-            <span>
-              {filtered.length} {filtered.length === 1 ? "computer" : "computers"}
-            </span>
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 hover:text-foreground"
-              aria-label={`Sorted by ${sort}. Switch sort order`}
-              onClick={() => void setParams({ sort: sort === "Name" ? "Last seen" : "Name" })}
-            >
-              {sort}
-              <ArrowUpDown size={12} />
-            </button>
-          </div>
-          {filtered.length ? (
+          ) : filtered.length ? (
             <ComputerList rows={filtered} selected={selected} select={select} />
           ) : (
             <div className="grid flex-1 place-content-center gap-3 p-6 text-center text-sm text-muted-foreground">
@@ -262,58 +391,59 @@ export function DashboardContent() {
           </Link>
         </section>
 
-        <section
-          className={cn("workspace-pane min-h-0 flex-col", device ? "flex" : "hidden @min-[740px]:flex")}
-          aria-label="Computer inspector"
-        >
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-[13px] font-medium">
-            <button
-              className="flex items-center gap-1 @min-[740px]:hidden"
-              onClick={() => void setParams({ device: null })}
-            >
-              <ArrowLeft size={16} />
-              Computers
-            </button>
-            <span className="hidden items-center gap-2 @min-[740px]:flex">
-              <Monitor size={15} />
-              Computer details
-            </span>
-            <div className="ml-auto flex items-center gap-3">
-              {selected && <PinButton id={selected} />}
-              {selected && (
-                <Link
-                  className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
-                  href={`/computers/${encodeURIComponent(selected)}`}
-                >
-                  Open page <ExternalLink size={13} />
-                </Link>
-              )}
-            </div>
-          </div>
-          {outsideFilter && (
-            <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-xs">
-              Outside the current filter
+        {!table && (
+          <section
+            className={cn("workspace-pane min-h-0 flex-col", device ? "flex" : "hidden @min-[740px]:flex")}
+            aria-label="Computer inspector"
+          >
+            <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 text-[13px] font-medium">
               <button
-                className="cursor-pointer text-primary"
-                onClick={() => {
-                  setQuery("");
-                  void setParams({ view: null, device: selected });
-                }}
+                className="flex items-center gap-1 @min-[740px]:hidden"
+                onClick={() => void setParams({ device: null, layout: "split" })}
               >
-                Clear filters
+                <ArrowLeft size={16} />
+                Computers
               </button>
+              <span className="hidden items-center gap-2 @min-[740px]:flex">
+                <Monitor size={15} />
+                Computer details
+              </span>
+              <div className="ml-auto flex items-center gap-3">
+                {selected && <PinButton id={selected} />}
+                {selected && (
+                  <Link
+                    className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                    href={`/computers/${encodeURIComponent(selected)}`}
+                  >
+                    Open page <ExternalLink size={13} />
+                  </Link>
+                )}
+              </div>
             </div>
-          )}
-          {selected ? (
-            <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
-              <Device id={selected} />
-            </div>
-          ) : (
-            <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
-              Select a computer to inspect it.
-            </div>
-          )}
-        </section>
+            {outsideFilter && (
+              <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-xs">
+                Outside the current filter
+                <button
+                  className="cursor-pointer text-primary"
+                  onClick={() => {
+                    void setParams({ view: null, search: null, device: selected });
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+            {selected ? (
+              <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
+                <Device id={selected} />
+              </div>
+            ) : (
+              <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
+                Select a computer to inspect it.
+              </div>
+            )}
+          </section>
+        )}
       </div>
       <FleetSummary now={now} />
     </div>
@@ -325,13 +455,14 @@ function ComputerList({
   selected,
   select,
 }: {
-  rows: Row[];
+  rows: FleetRow[];
   selected?: string;
   select: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const list = useVirtualizer({
     count: rows.length,
+    useFlushSync: false,
     getScrollElement: () => ref.current,
     estimateSize: () => 62,
     getItemKey: (index) => rows[index].computer.id,

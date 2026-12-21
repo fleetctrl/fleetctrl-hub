@@ -42,6 +42,8 @@ export type VirtualizedDataTableProps<TData> = {
   pinnedEndColumns?: number;
   className?: string;
   height?: CSSProperties["height"];
+  onRowSelect?: (id: string) => void;
+  selectedIndex?: number;
 };
 
 export function VirtualSortableHeader<TData, TValue>({
@@ -105,6 +107,8 @@ export function VirtualTable<TData>({
   pinnedEndColumns = 0,
   className,
   height,
+  onRowSelect,
+  selectedIndex,
 }: VirtualizedDataTableProps<TData>) {
   const headerScrollRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -119,10 +123,17 @@ export function VirtualTable<TData>({
   const observedLoadingRef = useRef(false);
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
+    useFlushSync: selectedIndex === undefined,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => estimateRowHeight,
     overscan,
   });
+  useEffect(() => {
+    if (selectedIndex !== undefined && selectedIndex >= 0) {
+      rowVirtualizer.scrollToIndex(selectedIndex, { align: "auto" });
+    }
+  }, [rowVirtualizer, selectedIndex]);
+
   const virtualRows = rowVirtualizer.getVirtualItems();
   const lastVirtualIndex = virtualRows.at(-1)?.index ?? -1;
 
@@ -390,6 +401,14 @@ export function VirtualTable<TData>({
                     key={row.id}
                     ref={rowVirtualizer.measureElement}
                     className="group border-0 [&>td]:border-0 hover:bg-transparent! data-[state=selected]:bg-transparent!"
+                    onClick={onRowSelect && ((event) => {
+                      // Menu items and dialogs may bubble events from a portal.
+                      const target = event.target;
+                      if (target instanceof Element && event.currentTarget.contains(target) &&
+                          !target.closest("button, a, input") && !window.getSelection()?.toString()) {
+                        onRowSelect(row.id);
+                      }
+                    })}
                     data-index={virtualRow.index}
                     data-state={row.getIsSelected() && "selected"}
                   >

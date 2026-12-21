@@ -19,7 +19,8 @@ export function NavMain({
   label: string;
   items: { title: string; url: string; icon: LucideIcon }[];
 }) {
-  const pathname = usePathname();
+  const path = usePathname();
+  const pathname = path.startsWith("/computers/") ? "/dashboard" : path;
   const { setOpenMobile } = useSidebar();
   return (
     <SidebarGroup className="p-0">

@@ -1,155 +1,146 @@
-import { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, Table } from "@tanstack/react-table";
 import Link from "next/link";
-
-import { Badge } from "@/components/ui/badge";
-import { VirtualSortableHeader } from "@/components/virtual-table";
+import { ArrowDown, ArrowUp, ArrowUpDown, CircleArrowUp, ExternalLink } from "lucide-react";
 import { cn, relativeTime } from "@/lib/utils";
-import { useComputerStatus } from "../../presence";
+import type { ComputerListItem } from "../../api";
 import RowOptions from "./computers-row-options";
 
-export type computer = {
-  id: string;
-  rustdeskID?: number;
-  name?: string;
-  ip?: string;
-  os?: string;
-  osVersion?: string;
-  loginUser?: string;
-  lastConnection?: number;
-  clientVersion?: string;
-  intuneId?: string;
+export type FleetRow = {
+  computer: ComputerListItem;
+  online: boolean;
+  seen: number;
+  update: boolean;
 };
 
-export const computersColumns: ColumnDef<computer>[] = [
-  {
-    accessorKey: "lastConnection",
-    size: 140,
-    header: "Status",
-    cell: function StatusCell({ row }) {
-      const { isOnline, lastConnection } = useComputerStatus(row.original.id, row.original.lastConnection);
+export type FleetSort = "Name" | "OS" | "Last seen";
 
+export type FleetControls = {
+  sort: FleetSort;
+  descending: boolean;
+  onSort: (by: FleetSort) => void;
+  select: (id: string) => void;
+  onDeleted: (id: string) => void;
+};
+
+function controls(table: Table<FleetRow>) {
+  return table.options.meta as FleetControls;
+}
+
+function header(label: FleetSort, table: Table<FleetRow>) {
+  const { sort, descending, onSort } = controls(table);
+  const Icon = sort !== label ? ArrowUpDown : descending ? ArrowDown : ArrowUp;
+  return (
+    <button
+      type="button"
+      className="flex h-9 cursor-pointer items-center gap-1.5 hover:text-foreground"
+      onClick={() => onSort(label)}
+      aria-label={`Sort by ${label}`}
+    >
+      {label}
+      <Icon size={13} className={sort === label ? "text-primary" : ""} />
+    </button>
+  );
+}
+
+export const computersColumns: ColumnDef<FleetRow>[] = [
+  {
+    id: "name",
+    size: 202,
+    header: ({ table }) => header("Name", table),
+    cell: ({ row, table }) => {
+      const { select } = controls(table);
+      const { id, name } = row.original.computer;
       return (
-        <span className="flex items-center gap-2">
-          <span
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              isOnline ? "bg-success" : "bg-muted-foreground/40",
-            )}
-            title={isOnline ? "Online" : "Offline"}
-            aria-label={isOnline ? "Online" : "Offline"}
-          />
-          <span
-            className={cn(
-              "truncate text-xs",
-              isOnline ? "text-foreground" : "text-muted-foreground",
-            )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="cursor-pointer truncate font-medium hover:text-primary"
+            aria-pressed={row.getIsSelected()}
+            onClick={() => select(id)}
           >
-            {isOnline ? "Online" : relativeTime(lastConnection)}
-          </span>
-        </span>
+            {name || "Unnamed computer"}
+          </button>
+          <Link
+            href={`/computers/${encodeURIComponent(id)}`}
+            aria-label={`Open ${name} in full page`}
+            title="Open page"
+            className="shrink-0 text-muted-foreground hover:text-primary"
+          >
+            <ExternalLink size={13} />
+          </Link>
+        </div>
       );
     },
   },
   {
-    accessorKey: "name",
-    size: 240,
-    header: ({ column, table }) => {
-      const isSearchActive = Boolean(
-        (table.options.meta as { isSearchActive?: boolean } | undefined)
-          ?.isSearchActive,
-      );
-      return (
-        <VirtualSortableHeader
-          column={column}
-          label="Name"
-          disabled={isSearchActive}
-          disabledReason="Sorting is disabled while searching"
-        />
-      );
-    },
+    id: "online",
+    header: "Status",
+    size: 90,
     cell: ({ row }) => (
-      <Link
-        href={`/computers/${row.original.id}`}
-        className="font-medium hover:text-primary hover:underline underline-offset-4"
-      >
-        {row.original.name}
-      </Link>
-    ),
-  },
-  {
-    accessorKey: "os",
-    size: 220,
-    header: ({ column, table }) => {
-      const isSearchActive = Boolean(
-        (table.options.meta as { isSearchActive?: boolean } | undefined)
-          ?.isSearchActive,
-      );
-      return (
-        <VirtualSortableHeader
-          column={column}
-          label="OS"
-          disabled={isSearchActive}
-          disabledReason="Sorting is disabled while searching"
-        />
-      );
-    },
-    cell: ({ row }) =>
-      row.original.os ? (
-        <span className="truncate">
-          {row.original.os}
-          {row.original.osVersion ? (
-            <span className="text-muted-foreground">
-              {" "}
-              {row.original.osVersion}
-            </span>
-          ) : null}
-        </span>
-      ) : (
-        "—"
-      ),
-  },
-  {
-    accessorKey: "rustdeskID",
-    size: 110,
-    header: "RustDesk ID",
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.rustdeskID ?? "—"}</span>
-    ),
-  },
-  {
-    accessorKey: "loginUser",
-    size: 160,
-    header: "Login User",
-    cell: ({ row }) => (
-      <span className="truncate text-muted-foreground">
-        {row.original.loginUser || "—"}
+      <span className="flex items-center gap-2">
+        <span className={cn("size-2 rounded-full", row.original.online ? "bg-emerald-500" : "bg-zinc-400")} />
+        {row.original.online ? "Online" : "Offline"}
       </span>
     ),
   },
   {
-    accessorKey: "clientVersion",
-    size: 90,
+    id: "loginUser",
+    header: "User",
+    size: 137,
+    accessorFn: (row) => row.computer.loginUser || "—",
+  },
+  {
+    id: "os",
+    header: ({ table }) => header("OS", table),
+    size: 192,
+    accessorFn: (row) => [row.computer.os, row.computer.osVersion].filter(Boolean).join(" ") || "—",
+  },
+  {
+    id: "client",
     header: "Client",
+    size: 96,
+    cell: ({ row }) => (
+      <span className="flex items-center gap-1.5 font-mono text-xs">
+        {row.original.computer.clientVersion ?? "—"}
+        {row.original.update && (
+          <CircleArrowUp className="size-3.5 text-warning" aria-label="Update needed" />
+        )}
+      </span>
+    ),
+  },
+  {
+    id: "seen",
+    header: ({ table }) => header("Last seen", table),
+    size: 112,
     cell: ({ row }) =>
-      row.original.clientVersion ? (
-        <Badge variant="outline" className="tabular-nums">
-          v{row.original.clientVersion.replace(/^v/, "")}
-        </Badge>
+      row.original.seen ? (
+        <span title={new Date(row.original.seen).toLocaleString()}>{relativeTime(row.original.seen)}</span>
       ) : (
-        <span className="text-muted-foreground">—</span>
+        "Never"
       ),
+  },
+  {
+    id: "ip",
+    header: "IP address",
+    size: 136,
+    accessorFn: (row) => row.computer.ip || "—",
+  },
+  {
+    id: "rustdesk",
+    header: "RustDesk ID",
+    size: 118,
+    accessorFn: (row) => row.computer.rustdeskId ?? "—",
   },
   {
     id: "actions",
-    size: 56,
-    enableHiding: false,
-    cell: ({ row }) => (
-      <span className="mx-auto block">
-        <RowOptions
-          rustdeskId={row.original.rustdeskID}
-          computerId={row.original.id}
-        />
-      </span>
+    size: 52,
+    cell: ({ row, table }) => (
+      <RowOptions
+        rustdeskId={row.original.computer.rustdeskId}
+        computerId={row.id}
+        name={row.original.computer.name}
+        onDeleted={controls(table).onDeleted}
+      />
     ),
   },
 ];

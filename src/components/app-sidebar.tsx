@@ -2,7 +2,7 @@
 
 import { PinnedComputers } from "@/features/dashboard/ui";
 import Link from "next/link";
-import { Boxes, KeyRound, Columns2, Monitor, RefreshCw, Users } from "lucide-react";
+import { Boxes, KeyRound, Columns2, RefreshCw, Users } from "lucide-react";
 import { NavMain } from "@/components/nav-main";
 import { NavUser } from "@/components/nav-user";
 import { Wordmark } from "@/components/wordmark";
@@ -10,7 +10,6 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, useSidebar } fro
 
 const workspace = [
   { title: "Fleet", url: "/dashboard", icon: Columns2 },
-  { title: "Computers", url: "/computers", icon: Monitor },
   { title: "Groups", url: "/groups", icon: Users },
   { title: "Apps", url: "/apps", icon: Boxes },
 ];
