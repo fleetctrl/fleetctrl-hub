@@ -18,8 +18,8 @@ type CreateAppArgs = InferRequestType<typeof client.index.$post>["json"];
 type ReleaseArgs = InferRequestType<(typeof client)[":id"]["releases"]["$post"]>["json"];
 
 /** Every app with group and install counts (dashboard). */
-export function useApps() {
-    return useApiQuery([...appKeys.all, "list"], () => call(client.all.$get()));
+export function useApps(enabled = true) {
+    return useApiQuery([...appKeys.all, "list"], () => call(client.all.$get()), { enabled });
 }
 
 export function useComputerAssignments(computerId: string) {

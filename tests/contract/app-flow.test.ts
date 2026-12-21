@@ -224,7 +224,15 @@ describe("client self-update", () => {
         const file = await upload("FleetCtrl.msi", msi, "application/octet-stream");
         const id = (await admin("POST", "/client-updates", { version: "9.9.9", storageId: file.storageId, file_name: "FleetCtrl.msi" })).body;
         expect((await device.call("GET", "/tasks", { headers: { "X-Client-Version": "1.0.0" } })).headers.get("x-client-update")).toBeNull();
+        const installerPath = "/admin/client-updates/installer";
+        const getInstaller = () => server.app.request(installerPath, { headers: { Cookie: cookie } });
+        expect((await getInstaller()).status).toBe(404);
         await admin("POST", `/client-updates/${id}/activate`);
+        expect((await server.app.request(installerPath)).status).toBe(401);
+        expect((await admin("GET", "/client-updates/active")).body.hasInstaller).toBe(true);
+        const installer = await getInstaller();
+        expect(installer.headers.get("Content-Disposition")).toBe('attachment; filename="FleetCtrl.msi"');
+        expect(await installer.text()).toBe(msi);
 
         const response = await device.call("GET", "/tasks", { headers: { "X-Client-Version": "1.0.0" } });
         const header = JSON.parse(response.headers.get("x-client-update") ?? "null");

@@ -28,6 +28,10 @@ async function findActive(db: Database) {
     return row ?? null;
 }
 
+export function isMsiInstaller(row: ClientUpdateRow) {
+    return !!(row.fileName?.trim().toLowerCase().endsWith(".msi") || row.mimeType?.toLowerCase().includes("msi"));
+}
+
 /**
  * The version advertised to devices. Existing clients choose msiexec when the download ID ends in
  * `.msi`, so MSI packages are advertised with that suffix (the download route strips it again).
@@ -35,10 +39,8 @@ async function findActive(db: Database) {
 export async function getActiveVersion(db: Database) {
     const active = await findActive(db);
     if (!active) return null;
-    const isMsi = active.fileName?.trim().toLowerCase().endsWith(".msi")
-        || active.mimeType?.toLowerCase().includes("msi");
     return {
-        id: isMsi ? `${active.id}.msi` : active.id,
+        id: isMsiInstaller(active) ? `${active.id}.msi` : active.id,
         version: active.version,
         hash: active.hash,
     };

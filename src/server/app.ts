@@ -2,7 +2,15 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { appsAdminRoutes, appsDeviceRoutes } from "@/features/apps/server";
-import { createAuth, requireSession } from "@/features/auth/server";
+import {
+    accessPublicRoutes,
+    createAuth,
+    registerFirstAccount,
+    requireDashboardAccess,
+    requireEnrollmentGrant,
+    requireSession,
+    usersAdminRoutes,
+} from "@/features/auth/server";
 import {
     clientUpdateHeader,
     clientUpdatesAdminRoutes,
@@ -10,7 +18,12 @@ import {
     clientUpdatesPublicRoutes,
 } from "@/features/client-updates/server";
 import { computersAdminRoutes, computersDeviceRoutes } from "@/features/computers/server";
-import { deviceAuthDeviceRoutes, deviceAuthJobs, enrollmentTokensAdminRoutes } from "@/features/device-auth/server";
+import {
+    deviceAuthDeviceRoutes,
+    deviceAuthJobs,
+    enrollmentRequestsAdminRoutes,
+    enrollmentTokensAdminRoutes,
+} from "@/features/device-auth/server";
 import { filesAdminRoutes, filesJobs } from "@/features/files/server";
 import { groupsAdminRoutes, groupsJobs, registerGroupsEventHandlers } from "@/features/groups/server";
 import { tasksAdminRoutes, tasksDeviceRoutes } from "@/features/tasks/server";
@@ -63,8 +76,10 @@ function createAdminApp(deps: AppDeps, auth: ReturnType<typeof createAuth>) {
     const admin = new Hono().basePath("/admin");
     admin.onError(adminErrorHandler);
     admin.notFound((c) => c.json({ error: "Not found" }, 404));
-    admin.use("*", requireSession(auth));
+    admin.use("*", requireSession(auth), requireDashboardAccess);
+    admin.route("/users", usersAdminRoutes(deps));
     admin.route("/computers", computersAdminRoutes(deps));
+    admin.route("/enrollment-requests", enrollmentRequestsAdminRoutes(deps));
     admin.route("/enrollment-tokens", enrollmentTokensAdminRoutes(deps));
     admin.route("/groups", groupsAdminRoutes(deps));
     admin.route("/apps", appsAdminRoutes(deps));
@@ -91,6 +106,12 @@ export function createServer(deps: AppDeps) {
     const admin = createAdminApp(deps, auth);
 
     const app = new Hono();
+    app.route("/access", accessPublicRoutes(deps));
+    const approvals = new Hono().onError(adminErrorHandler);
+    approvals.use("/:id", requireEnrollmentGrant(deps));
+    approvals.route("/", enrollmentRequestsAdminRoutes(deps));
+    app.route("/access/enrollment-requests", approvals);
+    app.post("/auth/sign-up/email", (c) => registerFirstAccount(deps, c.req.raw));
     app.all("/auth/*", (c) => auth.handler(c.req.raw));
     app.all("/admin/*", (c) => admin.fetch(c.req.raw, c.env));
     app.all("/admin", (c) => admin.fetch(c.req.raw, c.env));

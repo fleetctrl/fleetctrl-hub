@@ -4,6 +4,7 @@ import { CircleAlert } from "lucide-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsAdministrator } from "@/features/auth/ui";
 import { AssignedApps, ComputerGroups, useComputerAssignments } from "@/features/apps/ui";
 import { ComputerOverview, useComputerStatus, type ComputerDetail } from "@/features/computers/ui";
 import { cn, relativeTime } from "@/lib/utils";
@@ -47,14 +48,7 @@ export function ComputerInspector({
 
 function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
   const { isOnline, lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
-  const { data, isError, refetch } = useComputerAssignments(computer.id);
-  const failed = data?.apps.filter((app) => app.status === "ERROR").length ?? 0;
-  const counts = {
-    overview: undefined,
-    apps: data?.apps.length,
-    groups: data && data.staticGroups.length + data.dynamicGroups.length,
-  };
-
+  const admin = useIsAdministrator();
   return (
     <div className="@container w-full min-w-0">
       <div className="flex items-center gap-4 py-5">
@@ -77,51 +71,74 @@ function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
           </div>
         </div>
       </div>
-      <Tabs {...tab}>
-        <TabsList
-          aria-label="Computer details"
-          className="flex h-auto w-full justify-start gap-4 overflow-x-auto rounded-none border-b bg-transparent p-0 @sm:gap-6"
-        >
-          {tabs.map((name) => (
-            <TabsTrigger
-              key={name}
-              value={name}
-              className="cursor-pointer gap-1.5 rounded-none border-b-2 border-transparent px-0 pb-2.5 text-[13px] hover:text-foreground focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-            >
-              {{ overview: "Overview", apps: "Apps", groups: "Groups" }[name]}
-              {counts[name] !== undefined && (
-                <span className="text-xs font-normal tabular-nums text-muted-foreground">{counts[name]}</span>
-              )}
-              {name === "apps" && failed > 0 && (
-                <span title={`${failed} failed`} className="text-destructive">
-                  <CircleAlert size={14} />
-                  <span className="sr-only">{failed} failed</span>
-                </span>
-              )}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="overview" className="mt-5 pb-5">
-          <ComputerOverview computer={computer} lastConnection={lastConnection} />
-        </TabsContent>
-        {(["apps", "groups"] as const).map((name) => (
-          <TabsContent key={name} value={name} className="mt-5 space-y-4 pb-5">
-            {isError && (
-              <div
-                role="status"
-                className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground"
-              >
-                {data ? "Groups and apps may be out of date." : "Couldn't load groups and apps."}
-                <button type="button" className="cursor-pointer text-primary" onClick={() => void refetch()}>
-                  Retry
-                </button>
-              </div>
-            )}
-            {!data && !isError && <Skeleton aria-label={`Loading ${name}`} className="h-28" />}
-            {data && (name === "apps" ? <AssignedApps apps={data.apps} /> : <ComputerGroups data={data} />)}
-          </TabsContent>
-        ))}
-      </Tabs>
+      {admin ? (
+        <AssignmentTabs computer={computer} tab={tab} lastConnection={lastConnection} />
+      ) : (
+        <ComputerOverview computer={computer} lastConnection={lastConnection} />
+      )}
     </div>
+  );
+}
+
+
+function AssignmentTabs({ computer, tab, lastConnection }: {
+  computer: ComputerDetail;
+  tab: Tab;
+  lastConnection?: number;
+}) {
+  const { data, isError, refetch } = useComputerAssignments(computer.id);
+  const failed = data?.apps.filter((app) => app.status === "ERROR").length ?? 0;
+  const counts = {
+    overview: undefined,
+    apps: data?.apps.length,
+    groups: data && data.staticGroups.length + data.dynamicGroups.length,
+  };
+
+  return (
+    <Tabs {...tab}>
+      <TabsList
+        aria-label="Computer details"
+        className="flex h-auto w-full justify-start gap-4 overflow-x-auto rounded-none border-b bg-transparent p-0 @sm:gap-6"
+      >
+        {tabs.map((name) => (
+          <TabsTrigger
+            key={name}
+            value={name}
+            className="cursor-pointer gap-1.5 rounded-none border-b-2 border-transparent px-0 pb-2.5 text-[13px] hover:text-foreground focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+          >
+            {{ overview: "Overview", apps: "Apps", groups: "Groups" }[name]}
+            {counts[name] !== undefined && (
+              <span className="text-xs font-normal tabular-nums text-muted-foreground">{counts[name]}</span>
+            )}
+            {name === "apps" && failed > 0 && (
+              <span title={`${failed} failed`} className="text-destructive">
+                <CircleAlert size={14} />
+                <span className="sr-only">{failed} failed</span>
+              </span>
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value="overview" className="mt-5 pb-5">
+        <ComputerOverview computer={computer} lastConnection={lastConnection} />
+      </TabsContent>
+      {(["apps", "groups"] as const).map((name) => (
+        <TabsContent key={name} value={name} className="mt-5 space-y-4 pb-5">
+          {isError && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground"
+            >
+              {data ? "Groups and apps may be out of date." : "Couldn't load groups and apps."}
+              <button type="button" className="cursor-pointer text-primary" onClick={() => void refetch()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {!data && !isError && <Skeleton aria-label={`Loading ${name}`} className="h-28" />}
+          {data && (name === "apps" ? <AssignedApps apps={data.apps} /> : <ComputerGroups data={data} />)}
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 }

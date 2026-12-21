@@ -2,9 +2,13 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { computerAppsInstalls, apps, releases, wingetReleases, computerGroupReleases } from "@/features/apps/server/schema";
 import { updateInstallState } from "@/features/apps/server/device.service";
+import { registerFirstAccount } from "@/features/auth/server";
+import { user } from "@/features/auth/server/schema";
+import { acceptInvitation, changeUser, inviteUser } from "@/features/auth/server/service";
 import { clientUpdates } from "@/features/client-updates/server/schema";
 import { setActiveClientUpdate } from "@/features/client-updates/server/service";
 import { computers } from "@/features/computers/server";
+import { decideEnrollmentRequest, pollEnrollmentRequest, startEnrollmentRequest } from "@/features/device-auth/server/enrollment-requests";
 import { enrollmentTokens, refreshTokens } from "@/features/device-auth/server/schema";
 import { createEnrollmentToken, enroll, refreshTokensFor } from "@/features/device-auth/server/service";
 import { files } from "@/features/files/server";
@@ -27,6 +31,32 @@ describe.skipIf(!testDatabaseUrl)("concurrency on Postgres", () => {
         await database?.close();
     });
 
+    test("only one first administrator, one redemption and one surviving administrator", async () => {
+        const siteUrl = "https://fleet.test";
+        const auth = { siteUrl, trustedOrigins: [siteUrl], allowRegistration: true, secret: "test-better-auth-secret-0123456789" };
+        const password = "correct-horse-battery";
+        const registrations = await Promise.all([1, 2, 3].map((n) => registerFirstAccount({ db: database.db, auth },
+            new Request(siteUrl + "/auth/sign-up/email", {
+                method: "POST",
+                headers: { Origin: siteUrl, "Content-Type": "application/json" },
+                body: JSON.stringify({ email: "admin" + n + "@fleet.test", name: "First", password }),
+            }))));
+        expect(registrations.map((r) => r.status).sort()).toEqual([200, 400, 400]);
+        const [first] = await database.db.select().from(user);
+        expect(first.role).toBe("administrator");
+        const { token } = await inviteUser(database.db, first.id, { email: "second@fleet.test", role: "administrator" });
+        const attempts = await Promise.allSettled([1, 2].map(() =>
+            acceptInvitation(database.db, { token, name: "Second", password })));
+        expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+        const [second] = await database.db.select().from(user).where(eq(user.email, "second@fleet.test"));
+        const changes = await Promise.allSettled([
+            changeUser(database.db, first.id, second.id, "user"),
+            changeUser(database.db, second.id, first.id, "user"),
+        ]);
+        expect(changes.filter((c) => c.status === "fulfilled")).toHaveLength(1);
+        expect(await database.db.select().from(user).where(eq(user.role, "administrator"))).toHaveLength(1);
+    });
+
     test("parallel enrollments cannot overdraw a limited-use token", async () => {
         const { token, id } = await createEnrollmentToken(database.db, { remainingUses: 3 });
         const results = await Promise.allSettled(
@@ -37,6 +67,16 @@ describe.skipIf(!testDatabaseUrl)("concurrency on Postgres", () => {
         expect(failures.every((message) => message.includes("no remaining uses"))).toBe(true);
         const [row] = await database.db.select().from(enrollmentTokens).where(eq(enrollmentTokens.id, id));
         expect(row.remainingUses).toBe(0);
+    });
+
+    test("only one poll can redeem a browser approval", async () => {
+        const jkt = "jkt-browser-race";
+        const { id, code } = await startEnrollmentRequest(database.db, "browser", jkt);
+        await decideEnrollmentRequest(database.db, id, "admin", { decision: "approve", code: code.replace("-", "") });
+        const results = await Promise.all(Array.from({ length: 8 }, () => pollEnrollmentRequest(deps(), id, jkt)));
+        expect(results.filter((result) => result.status === "enrolled")).toHaveLength(1);
+        expect(results.filter((result) => result.status === "completed")).toHaveLength(7);
+        expect(await database.db.select().from(refreshTokens).where(eq(refreshTokens.jkt, jkt))).toHaveLength(1);
     });
 
     test("the refresh grace window can be used exactly once under a race", async () => {

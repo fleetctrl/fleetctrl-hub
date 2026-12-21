@@ -67,6 +67,37 @@ Other commands:
 - `pnpm db:generate`: generate a SQL migration in `drizzle/` after changing a `schema.ts`.
 - `pnpm lint`: includes the `feature-boundaries` rule; see `CLAUDE.md` for the code organization.
 
+## Dashboard access
+
+On an empty Hub with `ALLOW_REGISTRATION=true`, open the sign-in page and select **Create administrator**.
+The first successful signup becomes the administrator and closes public registration automatically.
+With `ALLOW_REGISTRATION=false`, initial signup is disabled too. Administrators can still add users
+and issue invitations.
+
+| Role | Access |
+| --- | --- |
+| User | View computers, inventory and connection status. Edit personal profile and password. |
+| Administrator | Full fleet management, enrollment approval, enrollment keys and user management. |
+
+Under **Management → Users**, choose **Create user** to set a name, email, password and role,
+or **Invite user** to let someone choose their own name and password. Copy the invitation link
+when it appears and share it privately with the intended recipient. Anyone with the link can claim
+that account. Hub does not send email. Links are single-use, expire after seven days and can be
+revoked from **Pending invitations**. To replace a lost link, revoke it and create another.
+
+Administrators can change other users' roles and remove their accounts. Changing a role ends the
+user's sessions. Demotion or removal also revokes invitations they issued. An administrator cannot
+demote or remove their own account.
+
+When upgrading, migration `0002_user_roles` keeps existing `admin` and `administrator` roles as
+administrators. If there are none, the oldest account becomes the administrator. All remaining
+accounts receive the User role. Review the Users page after upgrading.
+
+## Device enrollment
+
+See [Enrolling Windows computers](docs/enrollment.md) for key-based setup, browser approval,
+the HTTP contract and the changes required in the Windows client.
+
 ## Docker deployment
 
 FleetCtrl runs the dashboard, Hono API and background jobs in one Node.js process. Compose also starts
@@ -95,7 +126,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with the defaults. After signing up, set
+Open [http://localhost:3000](http://localhost:3000) with the defaults. After [creating the first administrator](#dashboard-access), set
 `ALLOW_REGISTRATION=false` and run `docker compose up -d` again. For HTTPS, put your own reverse
 proxy in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
 

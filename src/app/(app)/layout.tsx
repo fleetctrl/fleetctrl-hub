@@ -1,3 +1,4 @@
+import { DashboardAccess } from "@/features/auth/ui";
 import { PinProvider } from "@/features/dashboard/ui";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -16,13 +17,15 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const defaultOpen = cookieStore.get("sidebar_state")?.value !== "false";
 
   return (
-    <ComputerPresenceProvider>
-      <PinProvider>
-        <SidebarProvider defaultOpen={defaultOpen}>
-          <AppSidebar />
-          <SidebarInset>{children}</SidebarInset>
-        </SidebarProvider>
-      </PinProvider>
-    </ComputerPresenceProvider>
+    <DashboardAccess>
+      <ComputerPresenceProvider>
+        <PinProvider>
+          <SidebarProvider defaultOpen={defaultOpen}>
+            <AppSidebar />
+            <SidebarInset>{children}</SidebarInset>
+          </SidebarProvider>
+        </PinProvider>
+      </ComputerPresenceProvider>
+    </DashboardAccess>
   );
 }

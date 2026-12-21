@@ -36,3 +36,18 @@ export const refreshTokens = pgTable("refresh_tokens", {
 
 export type EnrollmentTokenRow = typeof enrollmentTokens.$inferSelect;
 export type RefreshTokenRow = typeof refreshTokens.$inferSelect;
+
+// Short-lived browser approvals. The device proves ownership of jkt on every poll.
+export const enrollmentRequests = pgTable("enrollment_requests", {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    jkt: text().notNull(),
+    codeHash: text().notNull(),
+    attemptsLeft: integer().notNull().default(5),
+    status: text({ enum: ["pending", "approved", "denied", "completed"] }).notNull().default("pending"),
+    decidedBy: text(),
+    computerId: text().references(() => computers.id, { onDelete: "cascade" }),
+    expiresAt: timestamptz().notNull(),
+}, (t) => [
+    index("enrollment_requests_expiry_idx").on(t.expiresAt),
+]);

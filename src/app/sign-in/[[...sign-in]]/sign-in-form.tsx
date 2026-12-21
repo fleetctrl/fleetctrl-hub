@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { authClient } from "@/features/auth/ui";
+import { authClient, useSetupAvailable } from "@/features/auth/ui";
 
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,7 +21,8 @@ const authFormSchema = z.object({
 
 type AuthFormValues = z.infer<typeof authFormSchema>;
 
-export default function SignInForm({ allowRegistration }: { allowRegistration: boolean }) {
+export default function SignInForm() {
+    const allowRegistration = useSetupAvailable();
     const [showPassword, setShowPassword] = useState(false);
     const router = useRouter();
     const [step, setStep] = useState<"signIn" | "signUp">("signIn");
@@ -101,7 +102,6 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
                     return;
                 }
 
-                // Redirect after successful sign in
                 router.replace("/");
                 return;
             }
@@ -143,7 +143,7 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
     return (
         <div className="w-full">
             <h1 className="mb-6 text-[22px] font-semibold tracking-tight">
-                {signingIn ? "Sign in to FleetCtrl" : "Create account"}
+                {signingIn ? "Sign in to FleetCtrl" : "Create administrator"}
             </h1>
             <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5">
@@ -222,7 +222,7 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
             </Form>
             {allowRegistration && (
                 <p className="mt-5 text-center text-[13px] text-muted-foreground">
-                    {signingIn ? "Don’t have an account?" : "Already have an account?"}{" "}
+                    {signingIn ? "Setting up this Hub?" : "Already have an account?"}{" "}
                     <button
                         type="button"
                         disabled={isSubmitting}
@@ -234,7 +234,7 @@ export default function SignInForm({ allowRegistration }: { allowRegistration: b
                         }}
                         className="cursor-pointer font-semibold text-primary hover:underline"
                     >
-                        {signingIn ? "Sign up" : "Sign in"}
+                        {signingIn ? "Create administrator" : "Sign in"}
                     </button>
                 </p>
             )}

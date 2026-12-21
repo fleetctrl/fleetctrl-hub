@@ -1,3 +1,5 @@
+import { streamFile } from "@/features/files/server";
+import { NotFoundError } from "@/server/http/errors";
 import { validate } from "@/server/http/validate";
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
@@ -7,6 +9,7 @@ import {
     createClientUpdate,
     deactivateClientUpdate,
     getActiveClientUpdate,
+    isMsiInstaller,
     listClientUpdates,
     listClientUpdatesPaginated,
     removeClientUpdate,
@@ -22,7 +25,16 @@ export function clientUpdatesAdminRoutes(deps: AppDeps) {
         .get("/all", async (c) => c.json((await listClientUpdates(db)).map(toClientUpdateDoc)))
         .get("/active", async (c) => {
             const active = await getActiveClientUpdate(db);
-            return c.json(active ? toClientUpdateDoc(active) : null);
+            return c.json(active ? { ...toClientUpdateDoc(active), hasInstaller: isMsiInstaller(active) } : null);
+        })
+        .get("/installer", async () => {
+            const active = await getActiveClientUpdate(db);
+            const file = active && isMsiInstaller(active) ? await streamFile(deps, active.fileId) : null;
+            if (!file) throw new NotFoundError("No active Windows installer.");
+            file.headers.set("Content-Disposition", 'attachment; filename="FleetCtrl.msi"');
+            file.headers.set("Content-Type", "application/octet-stream");
+            file.headers.set("Cache-Control", "private, no-store");
+            return file;
         })
         .post("/", validate("json", createClientUpdateSchema), async (c) =>
             c.json(await createClientUpdate(db, c.req.valid("json"))))
