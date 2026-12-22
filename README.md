@@ -136,3 +136,8 @@ proxy in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
 
 See the [deployment guide](docker/README.md) for proxy settings, local builds, updates, backups and recovery.
 **Existing installations** must keep their original `API_URL`, `JWT_SECRET`, database and file volumes.
+
+## Railpack deployment
+
+Platforms such as Coolify and Dokploy can build the Hub from this repository with Railpack. Provide PostgreSQL
+and S3 storage separately. See [Deploying with Railpack](docs/railpack.md).
