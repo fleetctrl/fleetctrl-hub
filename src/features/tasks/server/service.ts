@@ -1,16 +1,64 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, notInArray, or, sql } from "drizzle-orm";
+import { getComputer, isOnline } from "@/features/computers/server";
 import type { Database } from "@/server/db/client";
-import { TASK_STATUSES, type TaskStatus } from "../contract";
+import { DomainError, NotFoundError } from "@/server/http/errors";
+import { isActiveTask, POWER_TASKS, TASK_STATUSES, type PowerTask, type TaskStatus } from "../contract";
 import { tasks, type TaskRow } from "./schema";
 
 const isTaskStatus = (value: string): value is TaskStatus => TASK_STATUSES.some((status) => status === value);
+
+const POWER_TIMEOUT = 5 * 60 * 1000;
+const freshRequest = () => gt(tasks.createdAt, new Date(Date.now() - POWER_TIMEOUT));
+const isPowerTask = (type: string): type is PowerTask => POWER_TASKS.some((value) => value === type);
+
+export async function getLatestPowerTask(db: Database, computerId: string) {
+    const [task] = await db.select().from(tasks)
+        .where(and(eq(tasks.computerId, computerId), inArray(tasks.taskType, POWER_TASKS)))
+        .orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(1);
+    return task ? toTaskItem(task) : null;
+}
+
+export async function queuePowerTask(db: Database, computerId: string, taskType: PowerTask) {
+    return db.transaction(async (tx) => {
+        // Serialize the check and insert even when this computer has no tasks yet.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"power:" + computerId}))`);
+        const computer = await getComputer(tx, computerId);
+        if (!computer) throw new NotFoundError("Computer not found");
+        if (!isOnline(computer.lastConnection?.getTime(), Date.now())) {
+            throw new DomainError("This computer is offline.", 409);
+        }
+        const previous = await getLatestPowerTask(tx, computerId);
+        if (isActiveTask(previous?.status)) {
+            throw new DomainError("A power request is already in progress.", 409);
+        }
+        const [task] = await tx.insert(tasks)
+            .values({ computerId, taskType, createdAt: new Date(), status: "PENDING" }).returning();
+        return toTaskItem(task);
+    });
+}
+
+export async function cancelPowerTask(db: Database, taskId: string) {
+    const [task] = await db.update(tasks).set({ status: "CANCELLED", finishAt: new Date() })
+        .where(and(
+            eq(tasks.id, taskId),
+            inArray(tasks.taskType, POWER_TASKS),
+            eq(tasks.status, "PENDING"),
+            freshRequest(),
+        )).returning();
+    if (!task) throw new DomainError("The request is no longer waiting and can’t be cancelled.", 409);
+    return toTaskItem(task);
+}
 
 /** Pending tasks in the device API shape (`created_at` in epoch ms). */
 export async function getPendingTasks(db: Database, computerId: string) {
     const rows = await db
         .select()
         .from(tasks)
-        .where(and(eq(tasks.computerId, computerId), eq(tasks.status, "PENDING")))
+        .where(and(
+            eq(tasks.computerId, computerId),
+            eq(tasks.status, "PENDING"),
+            or(notInArray(tasks.taskType, [...POWER_TASKS]), freshRequest()),
+        ))
         .orderBy(asc(tasks.createdAt), asc(tasks.id));
     return rows.map((task) => ({
         id: task.id,
@@ -21,7 +69,7 @@ export async function getPendingTasks(db: Database, computerId: string) {
     }));
 }
 
-/** Status report from the device that owns the task. Failures surface as 500. */
+/** Status report from the device that owns the task. A rejected power transition returns false. */
 export async function updateTaskStatus(
     db: Database,
     args: { taskId: string; computerId: string; status: string; error: string | null },
@@ -46,18 +94,37 @@ export async function updateTaskStatus(
         updates.startedAt = now;
     }
 
+    // Only the first successful claim authorizes execution. A lost response must
+    // never allow the same command to run again after a reboot.
+    if (isPowerTask(task.taskType)) {
+        if (args.status === "PENDING") return false;
+        const expected = args.status === "IN_PROGRESS"
+            ? and(eq(tasks.status, "PENDING"), freshRequest())
+            : eq(tasks.status, "IN_PROGRESS");
+        const [updated] = await db.update(tasks).set(updates)
+            .where(and(eq(tasks.id, task.id), expected)).returning({ id: tasks.id });
+        return !!updated;
+    }
+
     await db.update(tasks).set(updates).where(eq(tasks.id, task.id));
+    return true;
 }
 
 function toTaskItem(task: TaskRow) {
+    // A PC can lose connectivity before reporting the result. Timed-out
+    // requests stop blocking new actions without being retried automatically.
+    const deadline = (task.startedAt ?? task.createdAt).getTime() + POWER_TIMEOUT;
+    const timedOut = isPowerTask(task.taskType) && isActiveTask(task.status) && Date.now() >= deadline;
+    const status: TaskRow["status"] = timedOut ? "ERROR" : task.status;
+    const timeoutMessage = task.startedAt ? "The PC did not report a result." : "Request expired before the PC picked it up.";
     return {
         id: task.id,
         createdAt: task.createdAt.getTime(),
-        status: task.status,
+        status,
         taskType: task.taskType,
-        error: task.error ?? undefined,
+        error: timedOut ? timeoutMessage : task.error ?? undefined,
         startedAt: task.startedAt?.getTime(),
-        finishAt: task.finishAt?.getTime(),
+        finishAt: timedOut ? deadline : task.finishAt?.getTime(),
     };
 }
 

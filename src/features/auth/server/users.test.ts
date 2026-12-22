@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { computers } from "@/features/computers/server";
 import { adminRequest, createTestServer, signUpAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 import { invitations, user } from "./schema";
 
@@ -52,12 +53,24 @@ test("first signup closes registration and only an administrator can manage user
         ["GET", "/users"], ["POST", "/users"], ["POST", "/users/invitations"], ["PATCH", "/users/" + id],
         ["DELETE", "/computers/example"], ["GET", "/enrollment-tokens/all"], ["GET", "/groups/static"],
         ["GET", "/apps/all"], ["GET", "/client-updates/active"], ["POST", "/files"], ["POST", "/tasks"],
+        ["DELETE", "/tasks/power/id"], ["POST", "/tasks/power"], ["GET", "/tasks/power/pc"],
     ]) {
         expect((await adminRequest(server, cookie, method, path, method === "GET" ? undefined : member)).status, method + " " + path).toBe(403);
     }
     const result = await manage("GET");
     expect(result.body.users).toHaveLength(2);
     expect(JSON.stringify(result.body)).not.toContain("password");
+});
+
+test("only administrators see RustDesk IDs in computer details", async () => {
+    await manage("POST", "", member);
+    const cookie = await login(member.email);
+    const [pc] = await server.db.insert(computers).values({ name: "office", rustdeskId: 1234567890 }).returning();
+    const path = "/computers/" + pc.id;
+    const detail = await adminRequest(server, cookie, "GET", path);
+    expect(detail.body.id).toBe(pc.id);
+    expect(detail.body).not.toHaveProperty("rustdeskId");
+    expect((await adminRequest(server, admin, "GET", path)).body.rustdeskId).toBe(1234567890);
 });
 
 test("changing a role invalidates old sessions and removing a user also revokes their invitations", async () => {

@@ -51,13 +51,17 @@ describe("admin API", () => {
         expect((await admin("GET", "/computers/nope")).body).toBeNull();
     });
 
-    test("legacy inventory sync remains compatible without exposing remote access IDs in the dashboard", async () => {
+    test("RustDesk ID appears only in the computer detail after inventory sync", async () => {
+        const path = `/computers/${device.deviceId}`;
+        expect((await admin("GET", path)).body).not.toHaveProperty("rustdeskId");
         const response = await device.call("PATCH", "/computer/rustdesk-sync", { body: { rustdesk_id: "123456789" } });
         expect(response.status).toBe(200);
         const list = (await admin("GET", "/computers/all")).body;
         const table = (await admin("GET", "/computers?numItems=10")).body;
-        const detail = (await admin("GET", `/computers/${device.deviceId}`)).body;
-        for (const computer of [list[0], table.page[0], detail]) {
+        expect((await admin("GET", path)).body.rustdeskId).toBe(123456789);
+        expect((await device.call("PATCH", "/computer/hardware-sync", { body: { rustdesk_id: "9876543210" } })).status).toBe(200);
+        expect((await admin("GET", path)).body.rustdeskId).toBe(9876543210);
+        for (const computer of [list[0], table.page[0]]) {
             expect(computer.id).toBe(device.deviceId);
             expect(computer).not.toHaveProperty("rustdeskId");
             expect(computer).not.toHaveProperty("rustdeskID");

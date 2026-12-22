@@ -1,11 +1,19 @@
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
-import { getTasksByComputer } from "./service";
+import { validate } from "@/server/http/validate";
+import { powerTaskSchema } from "../contract";
+import { cancelPowerTask, getLatestPowerTask, getTasksByComputer, queuePowerTask } from "./service";
 
 export function tasksAdminRoutes(deps: AppDeps) {
     return new Hono()
         .get("/computer/:computerId", async (c) => c.json(await getTasksByComputer(deps.db, c.req.param("computerId"))))
-        // Both task types controlled RustDesk. Older dashboards may still try to submit them.
+        .get("/power/:computerId", async (c) => c.json(await getLatestPowerTask(deps.db, c.req.param("computerId"))))
+        .post("/power", validate("json", powerTaskSchema), async (c) => {
+            const { computerId, taskType } = c.req.valid("json");
+            return c.json(await queuePowerTask(deps.db, computerId, taskType), 201);
+        })
+        .delete("/power/:taskId", async (c) => c.json(await cancelPowerTask(deps.db, c.req.param("taskId"))))
+        // Old dashboards may still try to submit RustDesk credentials here.
         .post("/", (c) => c.json({ error: "Remote control tasks are no longer supported" }, 410));
 }
 

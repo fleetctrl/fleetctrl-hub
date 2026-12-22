@@ -41,6 +41,11 @@ export function ComputerOverview({
             {lastConnection ? new Date(lastConnection).toLocaleString() : "—"}
           </DetailRow>
           <DetailRow label="Enrolled">{new Date(computer.createdAt).toLocaleDateString()}</DetailRow>
+          {computer.rustdeskId !== undefined && (
+            <DetailRow label="RustDesk ID">
+              <CopyValue value={String(computer.rustdeskId)} label="RustDesk ID" />
+            </DetailRow>
+          )}
           {computer.intuneId && (
             <DetailRow label="Intune ID">
               <CopyValue value={computer.intuneId} label="Intune ID" />

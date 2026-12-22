@@ -18,13 +18,14 @@ export function tasksDeviceRoutes(deps: AppDeps) {
                 return c.json({ error: "Missing status" }, 400);
             }
 
-            await updateTaskStatus(deps.db, {
+            const updated = await updateTaskStatus(deps.db, {
                 taskId: c.req.param("taskId"),
                 computerId: c.var.computerId,
                 status,
                 error: error || null,
             });
 
+            if (!updated) return c.json({ error: "Power task expired or already handled" }, 409);
             return c.json({ status: "ok" });
         });
 }

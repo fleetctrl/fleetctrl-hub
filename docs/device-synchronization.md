@@ -2,7 +2,11 @@
 
 Deploy the Hub before deploying the updated Windows client. No data backfill is needed: new inventory fields are optional. Old clients can continue using `PATCH /computer/rustdesk-sync`, which still refreshes presence.
 
-The dashboard no longer shows RustDesk IDs or issues password and network changes. `POST /api/admin/tasks` returns HTTP 410. Existing clients can still report inventory and finish previously queued tasks. Task history in the admin API omits command payloads.
+When RustDesk is installed, the Windows client includes its numeric ID as the optional `rustdesk_id` string in hardware inventory. If the ID is unavailable, the client omits the field and the Hub retains the last valid value.
+
+Administrators can view and copy the last reported RustDesk ID in **Fleet → computer details → Overview → Management**. The Hub omits it from fleet lists and ordinary user responses. The dashboard cannot change RustDesk passwords or network settings. `POST /api/admin/tasks` returns HTTP 410. Existing clients can still report inventory and finish previously queued tasks. Task history in the admin API omits command payloads.
+
+For restart and shutdown, see [power actions and the Windows client patch](power-actions.md).
 
 New clients send these requests on startup and then independently:
 

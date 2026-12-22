@@ -1,5 +1,6 @@
 import { validate } from "@/server/http/validate";
 import { Hono } from "hono";
+import type { SessionEnv } from "@/features/auth/server";
 import type { AppDeps } from "@/server/deps";
 import { mapPage } from "@/server/pagination";
 import { listComputersQuerySchema } from "../contract";
@@ -8,7 +9,7 @@ import { presenceStream } from "./presence";
 import { getComputer, listComputers, listComputersPaginated, removeComputer } from "./service";
 
 export function computersAdminRoutes(deps: AppDeps) {
-    return new Hono()
+    return new Hono<SessionEnv>()
         .get("/", validate("query", listComputersQuerySchema), async (c) => {
             const query = c.req.valid("query");
             const result = await listComputersPaginated(deps.db, { ...query, sortDesc: query.sortDesc === "true" });
@@ -21,7 +22,7 @@ export function computersAdminRoutes(deps: AppDeps) {
         .get("/presence", (c) => presenceStream(c, deps.pubsub))
         .get("/:id", async (c) => {
             const computer = await getComputer(deps.db, c.req.param("id"));
-            return c.json(computer ? toComputerDetail(computer) : null);
+            return c.json(computer ? toComputerDetail(computer, c.var.role === "administrator") : null);
         })
         .delete("/:id", async (c) => {
             await removeComputer(deps.db, c.req.param("id"));

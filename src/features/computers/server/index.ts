@@ -1,4 +1,5 @@
 // Public server API of the computers feature.
+export { isOnline } from "../contract";
 export { computers, type ComputerRow } from "./schema";
 export {
     containsAllWords,

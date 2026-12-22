@@ -57,6 +57,14 @@ describe("device presence and inventory", () => {
         expect(computer.hardware).toEqual(hardware);
     });
 
+    test("missing or empty RustDesk IDs preserve the last valid inventory value", async () => {
+        const id = await insert({});
+        for (const data of [{ rustdesk_id: "1234567890" }, {}, { rustdesk_id: "" }, { rustdesk_id: 0 }]) {
+            await t.db.transaction((tx) => updateInventory(tx, events, id, data, { legacyPresence: false }));
+            expect((await get(id)).rustdeskId).toBe(1234567890);
+        }
+    });
+
     test("legacy sync still refreshes presence", async () => {
         const id = await insert({ lastConnection: new Date(1) });
         await t.db.transaction((tx) => updateInventory(tx, events, id, {}, { legacyPresence: true }));
