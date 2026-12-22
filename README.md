@@ -93,6 +93,10 @@ When upgrading, migration `0002_user_roles` keeps existing `admin` and `administ
 administrators. If there are none, the oldest account becomes the administrator. All remaining
 accounts receive the User role. Review the Users page after upgrading.
 
+## Computer power controls
+
+Administrators can restart or shut down an online PC from Fleet. See the [Windows client patch and rollout instructions](docs/power-actions.md).
+
 ## Device enrollment
 
 See [Enrolling Windows computers](docs/enrollment.md) for key-based setup, browser approval,

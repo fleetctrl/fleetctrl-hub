@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsAdministrator } from "@/features/auth/ui";
 import { AssignedApps, ComputerGroups, useComputerAssignments } from "@/features/apps/ui";
 import { ComputerOverview, useComputerStatus, type ComputerDetail } from "@/features/computers/ui";
+import { PowerActions } from "@/features/tasks/ui";
 import { cn, relativeTime } from "@/lib/utils";
 
 const tabs = ["overview", "apps", "groups"] as const;
@@ -51,13 +52,13 @@ function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
   const admin = useIsAdministrator();
   return (
     <div className="@container w-full min-w-0">
-      <div className="flex items-center gap-4 py-5">
+      <div className="flex flex-wrap items-center gap-4 py-5">
         <div aria-hidden className="relative hidden w-[72px] shrink-0 @sm:block">
           <div className="aspect-[1.55] rounded-[5px] border-[3px] border-[#28282f] bg-[url(/ribbons.svg)] bg-cover shadow-sm" />
           <div className="mx-auto h-2 w-3 bg-gradient-to-b from-zinc-500 to-zinc-300" />
           <div className="mx-auto h-0.5 w-8 rounded-full bg-zinc-400" />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-44">
           <h1 className="break-all text-xl font-semibold tracking-tight">
             {computer.name || "Unnamed computer"}
           </h1>
@@ -70,6 +71,9 @@ function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
             </span>
           </div>
         </div>
+        {admin && (
+          <PowerActions key={computer.id} computerId={computer.id} name={computer.name} isOnline={isOnline} />
+        )}
       </div>
       {admin ? (
         <AssignmentTabs computer={computer} tab={tab} lastConnection={lastConnection} />

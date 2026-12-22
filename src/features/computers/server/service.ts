@@ -80,9 +80,9 @@ export async function updateInventory(
     if (data.hardware !== undefined) updates.hardware = data.hardware;
 
     if (data.rustdesk_id !== undefined) {
-        // Handle RustDesk ID being sent as string
+        // Older clients can send an empty string when RustDesk is unavailable.
         const rid = Number(data.rustdesk_id);
-        if (Number.isSafeInteger(rid) && computer.rustdeskId !== rid) {
+        if (Number.isSafeInteger(rid) && rid > 0 && computer.rustdeskId !== rid) {
             updates.rustdeskId = rid;
         }
     }

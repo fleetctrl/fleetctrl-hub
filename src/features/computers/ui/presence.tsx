@@ -3,11 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore, type PropsWithChildren } from "react";
 import { useCurrentTime } from "@/hooks/use-current-time";
-import { presenceEventSchema } from "../contract";
+import { isOnline, presenceEventSchema } from "../contract";
 import { computerKeys, computersApiBase, type ComputerListItem } from "./api";
 
-/** A computer counts as online when it was seen within this window. */
-export const ONLINE_WINDOW = 5 * 60 * 1000;
+export { isOnline, ONLINE_WINDOW } from "../contract";
 
 // Newest pushed `last_connection` per computer, shared by every component in the tab.
 let latest = new Map<string, number>();
@@ -72,10 +71,6 @@ function newest(a: number | undefined, b: number | undefined) {
     if (a === undefined) return b;
     if (b === undefined) return a;
     return Math.max(a, b);
-}
-
-export function isOnline(lastConnection: number | undefined, now: number) {
-    return lastConnection !== undefined && now - lastConnection < ONLINE_WINDOW;
 }
 
 /**

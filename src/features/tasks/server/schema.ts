@@ -1,9 +1,10 @@
 import { index, jsonb, pgEnum, pgTable, text } from "drizzle-orm/pg-core";
 import { createdAt, primaryId, timestamptz } from "@/server/db/columns";
 import { computers } from "@/features/computers/server";
+import { POWER_TASKS, TASK_STATUSES } from "../contract";
 
-export const taskType = pgEnum("task_type", ["SET_PASSWD", "SET_NETWORK_STRING"]);
-export const taskStatus = pgEnum("task_status", ["PENDING", "IN_PROGRESS", "SUCCESS", "ERROR"]);
+export const taskType = pgEnum("task_type", ["SET_PASSWD", "SET_NETWORK_STRING", ...POWER_TASKS]);
+export const taskStatus = pgEnum("task_status", [...TASK_STATUSES, "CANCELLED"]);
 
 export const tasks = pgTable("tasks", {
     id: primaryId(),

@@ -51,3 +51,10 @@ export const presenceEventSchema = z.array(presenceUpdateSchema);
 export type PresenceUpdate = z.infer<typeof presenceUpdateSchema>;
 
 export const PRESENCE_CHANNEL = "computer_presence";
+
+/** A computer counts as online when it was seen within this window. */
+export const ONLINE_WINDOW = 5 * 60 * 1000;
+
+export function isOnline(lastConnection: number | undefined, now: number) {
+    return lastConnection !== undefined && now - lastConnection < ONLINE_WINDOW;
+}

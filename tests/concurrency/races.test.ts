@@ -13,6 +13,7 @@ import { enrollmentTokens, refreshTokens } from "@/features/device-auth/server/s
 import { createEnrollmentToken, enroll, refreshTokensFor } from "@/features/device-auth/server/service";
 import { files } from "@/features/files/server";
 import { computerGroupMembers, computerGroups } from "@/features/groups/server/schema";
+import { cancelPowerTask, queuePowerTask, updateTaskStatus } from "@/features/tasks/server/service";
 import { createPostgresTestDatabase, testDatabaseUrl } from "@/server/testing/postgres";
 
 // Exercise transaction guarantees with parallel connections. Run with TEST_DATABASE_URL=postgres://... pnpm test.
@@ -91,6 +92,21 @@ describe.skipIf(!testDatabaseUrl)("concurrency on Postgres", () => {
         const active = await database.db.select().from(refreshTokens).where(eq(refreshTokens.computerId, session.device_id));
         // enroll + rotation + one grace use
         expect(active).toHaveLength(3);
+    });
+
+    test("one power request wins and only one caller can claim or cancel it", async () => {
+        const { db } = database;
+        const [pc] = await db.insert(computers).values({ name: "test-pc", lastConnection: new Date() }).returning();
+        const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) =>
+            queuePowerTask(db, pc.id, i % 2 ? "RESTART" : "SHUTDOWN")));
+        const winners = results.filter((result) => result.status === "fulfilled");
+        expect(winners).toHaveLength(1);
+        const taskId = winners[0].value.id;
+        const claim = () => updateTaskStatus(db, { taskId, computerId: pc.id, status: "IN_PROGRESS", error: null });
+        const attempts = await Promise.all([
+            claim(), claim(), cancelPowerTask(db, taskId).then(() => true, () => false),
+        ]);
+        expect(attempts.filter(Boolean)).toHaveLength(1);
     });
 
     test("concurrent first install reports create one row", async () => {

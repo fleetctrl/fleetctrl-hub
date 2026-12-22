@@ -36,7 +36,7 @@ export function toComputerTableRow(c: ComputerRow) {
     };
 }
 
-export function toComputerDetail(c: ComputerRow) {
+export function toComputerDetail(c: ComputerRow, includeRustdeskId: boolean) {
     return {
         id: c.id,
         deviceId: c.id,
@@ -49,6 +49,7 @@ export function toComputerDetail(c: ComputerRow) {
         lastConnection: ms(c.lastConnection),
         lastInventoryAt: ms(c.lastInventoryAt),
         hardware: opt(c.hardware),
+        rustdeskId: includeRustdeskId && c.rustdeskId !== null && c.rustdeskId > 0 ? c.rustdeskId : undefined,
         intuneId: opt(c.intuneId),
         createdAt: c.createdAt.getTime(),
     };
