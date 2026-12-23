@@ -1,6 +1,5 @@
-import { AcceptInvitation } from "@/features/auth/ui";
+import { AcceptInvitation, SignInForm } from "@/features/auth/ui";
 import { EnrollmentApproval } from "@/features/device-auth/ui";
-import SignInForm from "./sign-in-form";
 
 export const dynamic = "force-dynamic";
 

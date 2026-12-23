@@ -1,6 +1,6 @@
 import { hashPassword } from "better-auth/crypto";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createTestServer, signUpAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
+import { createTestServer, setupAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 import { account, user } from "./schema";
 
 let server: TestServer;
@@ -26,8 +26,8 @@ const isSignedIn = async (cookie: string) =>
     (await server.app.request("/admin/computers/all", { headers: { Cookie: cookie } })).status === 200;
 
 describe("dashboard authentication", () => {
-    test("sign-up, sign-out, sign-in and password change", async () => {
-        const cookie = await signUpAdmin(server, "jane@fleet.test");
+    test("setup, sign-out, sign-in and password change", async () => {
+        const cookie = await setupAdmin(server, "jane@fleet.test");
         expect(await isSignedIn(cookie)).toBe(true);
 
         expect((await post("/sign-out", {}, cookie)).status).toBe(200);
@@ -44,19 +44,32 @@ describe("dashboard authentication", () => {
         expect((await post("/sign-in/email", { email: "jane@fleet.test", password: "another-long-password" })).status).toBe(200);
     });
 
-    test("registration can be disabled", async () => {
-        const closed = await createTestServer({ allowRegistration: false });
-        try {
-            const response = await closed.app.request("/auth/sign-up/email", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Origin: TEST_SITE_URL },
-                body: JSON.stringify({ email: "x@fleet.test", password: "correct-horse-battery", name: "X" }),
-            });
-            expect(response.status).toBe(400);
-            expect((await response.json()).message).toBe("Registration is disabled");
-        } finally {
-            await closed.close();
-        }
+    test("public signup is unavailable even before setup", async () => {
+        const response = await post("/sign-up/email", {
+            email: "x@fleet.test", password: "correct-horse-battery", name: "X",
+        });
+        expect(response.status).toBe(404);
+        expect(await server.db.select().from(user)).toHaveLength(0);
+    });
+
+    test("setup validates the request and always assigns the administrator role", async () => {
+        const input = { email: "First@fleet.test", name: " First ", password: "correct-horse-battery", role: "user" };
+        const setup = (body: object, origin = TEST_SITE_URL) => server.app.request("/access/setup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: origin },
+            body: JSON.stringify(body),
+        });
+        expect((await setup(input, "https://other.test")).status).toBe(403);
+        expect((await setup({ ...input, name: " " })).status).toBe(400);
+        expect((await setup({ ...input, password: "short" })).status).toBe(400);
+        expect((await setup({ ...input, email: "invalid" })).status).toBe(400);
+        const created = await setup(input);
+        expect(created.status).toBe(201);
+        expect(await created.json()).toEqual({ id: expect.any(String) });
+        expect((await setup({ ...input, email: "next@fleet.test" })).status).toBe(409);
+        expect(await server.db.select().from(user)).toMatchObject([
+            { name: "First", email: "first@fleet.test", role: "administrator" },
+        ]);
     });
 
     test("existing credentials with non-UUID IDs still sign in", async () => {
@@ -71,6 +84,7 @@ describe("dashboard authentication", () => {
             createdAt: now,
             updatedAt: now,
         });
+        expect(await (await server.app.request("/access/setup")).json()).toEqual({ available: false });
         const response = await post("/sign-in/email", { email: "admin3@fleet.test", password: "imported-password-123" });
         expect(response.status).toBe(200);
         expect((await response.json()).user.id).toBe("jd70by5svbyw1r7ntz54szcres8cj517");

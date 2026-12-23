@@ -69,10 +69,12 @@ Other commands:
 
 ## Dashboard access
 
-On an empty Hub with `ALLOW_REGISTRATION=true`, open the sign-in page and select **Create administrator**.
-The first successful signup becomes the administrator and closes public registration automatically.
-With `ALLOW_REGISTRATION=false`, initial signup is disabled too. Administrators can still add users
-and issue invitations.
+On a new Hub, open the dashboard and fill in **Set up FleetCtrl Hub**. Choose **Create administrator**
+to create the first account and sign in. Restrict access to the Hub until you finish setup.
+Anyone who can reach an empty Hub can create its first administrator.
+
+Once any user exists, the dashboard shows the regular sign-in form. Public signup is disabled.
+Only administrators can add users or issue invitations.
 
 | Role | Access |
 | --- | --- |
@@ -123,16 +125,16 @@ nano .env
 
 Set `SITE_URL` to the public origin. Run `openssl rand -hex 32` separately for each signing secret
 and `openssl rand -hex 24` separately for each storage password. Paste the four outputs into the
-fields marked in `.env`. Keep registration private until you have created the first administrator.
+fields marked in `.env`. Keep the Hub private until you have created the first administrator.
 
 ```bash
 docker compose up -d
 docker compose ps
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with the defaults. After [creating the first administrator](#dashboard-access), set
-`ALLOW_REGISTRATION=false` and run `docker compose up -d` again. For HTTPS, put your own reverse
-proxy in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
+With the defaults, open [http://localhost:3000](http://localhost:3000) and
+[create the first administrator](#dashboard-access). For HTTPS, put your own reverse proxy
+in front of the HTTP port and use the public HTTPS origin in `SITE_URL`.
 
 See the [deployment guide](docker/README.md) for proxy settings, local builds, updates, backups and recovery.
 **Existing installations** must keep their original `API_URL`, `JWT_SECRET`, database and file volumes.

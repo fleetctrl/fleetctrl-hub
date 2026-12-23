@@ -15,7 +15,7 @@ done
 # Compose gives shell variables priority over the test env file. Never mount installation data.
 unset COMPOSE_FILE
 unset POSTGRES_DATA_DIR RUSTFS_DATA_DIR DATABASE_URL POSTGRES_USER POSTGRES_DB RUSTFS_ACCESS_KEY
-unset RUSTFS_SERVER_DOMAINS S3_BUCKET API_URL PORT BIND_ADDRESS SITE_URL ALLOW_REGISTRATION
+unset RUSTFS_SERVER_DOMAINS S3_BUCKET API_URL PORT BIND_ADDRESS SITE_URL
 unset TRUST_PROXY POSTGRES_PASSWORD RUSTFS_SECRET_KEY JWT_SECRET BETTER_AUTH_SECRET
 
 mkdir -p "${TMP_ROOT}"
@@ -28,8 +28,8 @@ BASE_URL="${TEST_DOCKER_BASE_URL:-http://localhost:${HTTP_PORT}}"
 
 RUN_DIR="$(mktemp -d "${TMP_ROOT}/${PROJECT_NAME}.XXXXXX")"
 ENV_FILE="${RUN_DIR}/docker.env"
-SIGNUP_HEADERS="${RUN_DIR}/signup.headers"
-SIGNUP_BODY="${RUN_DIR}/signup.body"
+SETUP_HEADERS="${RUN_DIR}/setup.headers"
+SETUP_BODY="${RUN_DIR}/setup.body"
 SIGNIN_HEADERS="${RUN_DIR}/signin.headers"
 SIGNIN_BODY="${RUN_DIR}/signin.body"
 PROTECTED_HEADERS="${RUN_DIR}/protected.headers"
@@ -52,7 +52,7 @@ STEP_BUILD="[ ]"
 STEP_DEPLOY="[ ]"
 STEP_SIGNIN_PAGE="[ ]"
 STEP_ANON_REDIRECT="[ ]"
-STEP_SIGNUP="[ ]"
+STEP_SETUP="[ ]"
 STEP_SIGNIN="[ ]"
 STEP_AUTH_PROTECTED="[ ]"
 STEP_ADMIN_API="[ ]"
@@ -146,7 +146,7 @@ print_success_summary() {
   printf '  %s %s Dashboard and API on one HTTP port\n' "${GREEN}" "${STEP_DEPLOY}${RESET}"
   printf '  %s %s Public sign-in page reachable\n' "${GREEN}" "${STEP_SIGNIN_PAGE}${RESET}"
   printf '  %s %s Anonymous access redirected\n' "${GREEN}" "${STEP_ANON_REDIRECT}${RESET}"
-  printf '  %s %s User registration works\n' "${GREEN}" "${STEP_SIGNUP}${RESET}"
+  printf '  %s %s First administrator setup works\n' "${GREEN}" "${STEP_SETUP}${RESET}"
   printf '  %s %s Sign-in persists session cookie\n' "${GREEN}" "${STEP_SIGNIN}${RESET}"
   printf '  %s %s Authenticated protected access works\n' "${GREEN}" "${STEP_AUTH_PROTECTED}${RESET}"
   printf '  %s %s Admin API requires a session and serves data\n' "${GREEN}" "${STEP_ADMIN_API}${RESET}"
@@ -189,19 +189,20 @@ STEP_ANON_REDIRECT="[x]"
 TEST_EMAIL="docker-smoke-${PROJECT_NAME}@example.com"
 TEST_PASSWORD='smoke-test-password'
 
-echo "Creating a user through the deployed auth endpoint..."
-signup_code="$(curl -sS \
-  -D "${SIGNUP_HEADERS}" \
-  -o "${SIGNUP_BODY}" \
+echo "Setting up the first administrator..."
+setup_code="$(curl -sS \
+  -D "${SETUP_HEADERS}" \
+  -o "${SETUP_BODY}" \
   -H "Content-Type: application/json" \
   -H "Origin: ${BASE_URL}" \
   --data "{\"name\":\"Docker Smoke\",\"email\":\"${TEST_EMAIL}\",\"password\":\"${TEST_PASSWORD}\"}" \
   -w '%{http_code}' \
-  "${BASE_URL}/auth/sign-up/email")"
-assert_http_code "${signup_code}" "200" "Sign-up request"
-assert_contains "${SIGNUP_BODY}" "\"user\"" "Sign-up response"
-assert_contains "${SIGNUP_BODY}" "${TEST_EMAIL}" "Sign-up response"
-STEP_SIGNUP="[x]"
+  "${BASE_URL}/api/access/setup")"
+assert_http_code "${setup_code}" "201" "Administrator setup"
+assert_contains "${SETUP_BODY}" "\"id\"" "Administrator setup response"
+curl -fsS -o "${API_BODY}" "${BASE_URL}/api/access/setup"
+assert_contains "${API_BODY}" '"available":false' "Setup is closed"
+STEP_SETUP="[x]"
 
 echo "Signing in with the created user..."
 signin_code="$(curl -sS \
@@ -224,6 +225,8 @@ if compose logs fleetctrl | grep -q "Rate limiting skipped"; then
   echo "Better Auth could not determine the client IP" >&2
   exit 1
 fi
+curl -fsS -b "${COOKIE_JAR}" -o "${API_BODY}" "${BASE_URL}/api/admin/users"
+assert_contains "${API_BODY}" '"role":"administrator"' "First user role"
 STEP_SIGNIN="[x]"
 
 echo "Checking authenticated access to protected routes..."

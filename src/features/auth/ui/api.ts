@@ -30,9 +30,17 @@ export function useUserActions() {
     return { create, invite, changeRole, remove, revoke };
 }
 
-export function useSetupAvailable() {
-    return useQuery({ queryKey: ["setup"], queryFn: () => call(access.setup.$get()), staleTime: 0 }).data?.available ?? false;
+export function useSetupStatus() {
+    return useQuery({
+        queryKey: ["setup"],
+        queryFn: () => call(access.setup.$get()),
+        gcTime: 0,
+        refetchOnWindowFocus: false,
+    });
 }
+
+export const setupAdministrator = (json: { name: string; email: string; password: string }) =>
+    call(access.setup.$post({ json }));
 
 export const previewInvitation = (token: string) => call(access.preview.$post({ json: { token } }));
 export const acceptInvitation = (json: { token: string; name: string; password: string }) =>

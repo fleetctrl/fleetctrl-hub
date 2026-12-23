@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { tasks as taskTable } from "@/server/db/schema";
 import { TestDevice } from "@/server/testing/device";
-import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
 // In-process end to end: the admin API seeds data, the device API serves it in the expected client format.
 
@@ -26,7 +26,7 @@ const sha256 = (content: string) => createHash("sha256").update(content).digest(
 
 beforeAll(async () => {
     server = await createTestServer();
-    cookie = await signUpAdmin(server);
+    cookie = await setupAdmin(server);
     const token = (await admin("POST", "/enrollment-tokens", { name: "flow", remainingUses: 2 })).body.token;
     device = await TestDevice.create({ request: async (path, init) => server.app.request(path, init) }, TEST_API_URL);
     expect((await device.enroll(token, "flow-pc")).status).toBe(201);

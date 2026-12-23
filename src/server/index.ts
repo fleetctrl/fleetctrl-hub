@@ -36,7 +36,6 @@ async function main() {
             secret: env.BETTER_AUTH_SECRET,
             siteUrl: env.SITE_URL,
             trustedOrigins: [env.SITE_URL],
-            allowRegistration: env.ALLOW_REGISTRATION !== "false",
         },
     });
 

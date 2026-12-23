@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { createTestServer, signUpAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
+import { createTestServer, setupAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 import { computers } from "./schema";
 import { recordPresence } from "./service";
 
@@ -9,7 +9,7 @@ let computerId: string;
 
 beforeAll(async () => {
     server = await createTestServer();
-    cookie = await signUpAdmin(server);
+    cookie = await setupAdmin(server);
     [{ id: computerId }] = await server.db.insert(computers).values({ name: "pc" }).returning({ id: computers.id });
 });
 

@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { computers, tasks } from "@/server/db/schema";
 import { TestDevice } from "@/server/testing/device";
-import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
 
 let server: TestServer;
 let cookie: string;
@@ -16,7 +16,7 @@ const pending = async (pc: TestDevice) => (await pc.call("GET", "/tasks")).json(
 
 beforeAll(async () => {
     server = await createTestServer();
-    cookie = await signUpAdmin(server);
+    cookie = await setupAdmin(server);
     const token = (await adminRequest(server, cookie, "POST", "/enrollment-tokens", { name: "test", remainingUses: 2 })).body.token;
     const fetcher = { request: async (path: string, init?: RequestInit) => server.app.request(path, init) };
     device = await TestDevice.create(fetcher, TEST_API_URL);

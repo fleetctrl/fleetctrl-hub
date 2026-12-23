@@ -8,7 +8,6 @@ export type AuthConfig = {
     secret: string;
     siteUrl: string;
     trustedOrigins: string[];
-    allowRegistration: boolean;
 };
 
 /** Everything the composition root wires into feature routers and jobs. */

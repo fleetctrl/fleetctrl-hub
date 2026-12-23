@@ -8,114 +8,92 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { authClient, useSetupAvailable } from "@/features/auth/ui";
-
+import { ApiError } from "@/lib/api/call";
+import { setupSchema } from "../../contract";
+import { setupAdministrator, useSetupStatus } from "../api";
+import { authClient } from "../auth-client";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 
-const authFormSchema = z.object({
+const setupFormSchema = setupSchema.extend({ confirm: z.string() }).refine(
+    ({ password, confirm }) => password === confirm,
+    { message: "Passwords do not match.", path: ["confirm"] },
+);
+
+const signInSchema = z.object({
     email: z.email("Please enter a valid email address"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
-    name: z.string().optional(),
+    password: z.string().min(1, "Enter your password"),
+    name: z.string(),
+    confirm: z.string(),
 });
 
-type AuthFormValues = z.infer<typeof authFormSchema>;
+type AuthFormValues = z.infer<typeof setupFormSchema>;
 
-export default function SignInForm() {
-    const allowRegistration = useSetupAvailable();
-    const [showPassword, setShowPassword] = useState(false);
+export function SignInForm() {
     const router = useRouter();
-    const [step, setStep] = useState<"signIn" | "signUp">("signIn");
-    const [error, setError] = useState<string | null>(null);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isCheckingSession, setIsCheckingSession] = useState(true);
-
-    const { data: session, isPending, refetch } = authClient.useSession();
+    const { data: session, isPending } = authClient.useSession();
+    const setup = useSetupStatus();
+    const [error, setError] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const settingUp = setup.data?.available;
 
     const form = useForm<AuthFormValues>({
-        resolver: zodResolver(authFormSchema),
-        defaultValues: {
-            email: "",
-            password: "",
-            name: "",
-        },
+        resolver: zodResolver(settingUp ? setupFormSchema : signInSchema),
+        defaultValues: { email: "", password: "", name: "", confirm: "" },
         mode: "onBlur",
     });
+    const { isSubmitting } = form.formState;
 
     useEffect(() => {
-        let isActive = true;
+        if (session?.user) router.replace("/");
+    }, [session, router]);
 
-        refetch().finally(() => {
-            if (isActive) {
-                setIsCheckingSession(false);
+    if (isPending || session || setup.isPending) {
+        return <Spinner aria-label="Checking access" className="mx-auto text-primary" />;
+    }
+    if (setup.isError) {
+        return (
+            <div className="grid gap-4">
+                <p role="alert">Unable to check whether this Hub is set up.</p>
+                <Button onClick={() => setup.refetch()}>Try again</Button>
+            </div>
+        );
+    }
+
+    const onSubmit = async ({ name, email, password }: AuthFormValues) => {
+        setError("");
+        if (settingUp) {
+            try {
+                await setupAdministrator({ name, email, password });
+            } catch (e) {
+                setError(e instanceof ApiError ? e.message : "Unable to set up this Hub. Please try again.");
+                if (e instanceof ApiError && e.status === 409) {
+                    form.reset();
+                    setShowPassword(false);
+                    await setup.refetch();
+                }
+                return;
             }
-        });
-
-        return () => {
-            isActive = false;
-        };
-    }, [refetch]);
-
-    // Redirect when authenticated
-    useEffect(() => {
-        if (!isCheckingSession && session?.user) {
-            router.replace("/");
         }
-    }, [isCheckingSession, session, router]);
-
-    const onSubmit = async (data: AuthFormValues) => {
-        setIsSubmitting(true);
-        setError(null);
 
         try {
-            if (step === "signUp") {
-                if (!allowRegistration) {
-                    setError("Registration is disabled");
-                    setIsSubmitting(false);
-                    return;
-                }
-
-                const result = await authClient.signUp.email({
-                    email: data.email,
-                    password: data.password,
-                    name: data.name || data.email.split("@")[0],
-                });
-
-                if (result.error) {
-                    setError(result.error.message || "Failed to create account");
-                    setIsSubmitting(false);
-                    return;
-                }
-
-                // Redirect after successful sign up
-                router.replace("/");
-                return;
-            } else {
-                const result = await authClient.signIn.email({
-                    email: data.email,
-                    password: data.password,
-                });
-
-                if (result.error) {
-                    setError(result.error.message || "Invalid email or password");
-                    setIsSubmitting(false);
-                    return;
-                }
-
+            const result = await authClient.signIn.email({ email, password });
+            if (!result.error) {
                 router.replace("/");
                 return;
             }
+            setError(result.error.message || "Invalid email or password");
         } catch {
-            setError(step === "signIn" ? "Invalid email or password" : "Failed to create account");
-            setIsSubmitting(false);
+            setError("Unable to sign in. Please try again.");
+        }
+        if (settingUp) {
+            form.reset({ email, password: "", name: "", confirm: "" });
+            setShowPassword(false);
+            setError("Administrator created. Sign in to continue.");
+            await setup.refetch();
         }
     };
 
-    if (isPending || isCheckingSession) {
-        return <Spinner aria-label="Checking session" className="mx-auto text-primary" />;
-    }
-
-    const signingIn = step === "signIn";
     const fields = [
         {
             name: "name",
@@ -135,21 +113,35 @@ export default function SignInForm() {
             name: "password",
             label: "Password",
             icon: LockKeyhole,
-            placeholder: signingIn ? "Enter your password" : "At least 8 characters",
-            autoComplete: signingIn ? "current-password" : "new-password",
+            placeholder: settingUp ? "At least 8 characters" : "Enter your password",
+            autoComplete: settingUp ? "new-password" : "current-password",
+        },
+        {
+            name: "confirm",
+            label: "Confirm password",
+            icon: LockKeyhole,
+            placeholder: "Repeat your password",
+            autoComplete: "new-password",
         },
     ] as const;
 
     return (
         <div className="w-full">
-            <h1 className="mb-6 text-[22px] font-semibold tracking-tight">
-                {signingIn ? "Sign in to FleetCtrl" : "Create administrator"}
-            </h1>
+            <div className="mb-6 grid gap-2">
+                <h1 className="text-[22px] font-semibold tracking-tight">
+                    {settingUp ? "Set up FleetCtrl Hub" : "Sign in to FleetCtrl"}
+                </h1>
+                {settingUp && (
+                    <p className="text-sm text-muted-foreground">
+                        Create the first administrator account. You can add or invite other users later.
+                    </p>
+                )}
+            </div>
             <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5">
                     {fields.map(({ name, label, icon: Icon, placeholder, autoComplete }) => {
-                        if (name === "name" && signingIn) return null;
-                        const password = name === "password";
+                        if (!settingUp && (name === "name" || name === "confirm")) return null;
+                        const password = name === "password" || name === "confirm";
                         return (
                             <FormField
                                 key={name}
@@ -179,7 +171,7 @@ export default function SignInForm() {
                                                     {...field}
                                                 />
                                             </FormControl>
-                                            {password && (
+                                            {name === "password" && (
                                                 <button
                                                     type="button"
                                                     className="absolute inset-y-0 right-0 grid w-12 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
@@ -209,35 +201,17 @@ export default function SignInForm() {
                         {isSubmitting ? (
                             <>
                                 <Spinner />
-                                {signingIn ? "Signing in…" : "Creating account…"}
+                                {settingUp ? "Creating administrator…" : "Signing in…"}
                             </>
                         ) : (
                             <>
-                                {signingIn ? "Sign in" : "Create account"}
+                                {settingUp ? "Create administrator" : "Sign in"}
                                 <ArrowRight className="size-[18px]" />
                             </>
                         )}
                     </Button>
                 </form>
             </Form>
-            {allowRegistration && (
-                <p className="mt-5 text-center text-[13px] text-muted-foreground">
-                    {signingIn ? "Setting up this Hub?" : "Already have an account?"}{" "}
-                    <button
-                        type="button"
-                        disabled={isSubmitting}
-                        onClick={() => {
-                            setStep(signingIn ? "signUp" : "signIn");
-                            setShowPassword(false);
-                            setError(null);
-                            form.clearErrors();
-                        }}
-                        className="cursor-pointer font-semibold text-primary hover:underline"
-                    >
-                        {signingIn ? "Create administrator" : "Sign in"}
-                    </button>
-                </p>
-            )}
         </div>
     );
 }

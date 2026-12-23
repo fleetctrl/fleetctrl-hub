@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { computers } from "@/features/computers/server";
-import { adminRequest, createTestServer, signUpAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 import { invitations, user } from "./schema";
 
 let server: TestServer;
@@ -25,16 +25,16 @@ async function login(email: string) {
 beforeEach(async () => {
     server = await createTestServer();
     expect(await (await server.app.request("/access/setup")).json()).toEqual({ available: true });
-    admin = await signUpAdmin(server);
+    admin = await setupAdmin(server);
 });
 
 afterEach(async () => {
     await server.close();
 });
 
-test("first signup closes registration and only an administrator can manage users", async () => {
+test("setup closes after the first account and only an administrator can manage users", async () => {
     expect(await (await server.app.request("/access/setup")).json()).toEqual({ available: false });
-    expect((await post("/auth/sign-up/email", { ...member, role: "administrator" })).status).toBe(400);
+    expect((await post("/auth/sign-up/email", { ...member, role: "administrator" })).status).toBe(404);
     expect((await adminRequest(server, "", "GET", "/users")).status).toBe(401);
     const directory = (await manage("GET")).body;
     expect(directory.users).toMatchObject([{ role: "administrator" }]);

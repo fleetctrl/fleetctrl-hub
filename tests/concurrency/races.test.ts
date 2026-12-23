@@ -2,9 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { computerAppsInstalls, apps, releases, wingetReleases, computerGroupReleases } from "@/features/apps/server/schema";
 import { updateInstallState } from "@/features/apps/server/device.service";
-import { registerFirstAccount } from "@/features/auth/server";
 import { user } from "@/features/auth/server/schema";
-import { acceptInvitation, changeUser, inviteUser } from "@/features/auth/server/service";
+import { acceptInvitation, changeUser, inviteUser, setupAdministrator } from "@/features/auth/server/service";
 import { clientUpdates } from "@/features/client-updates/server/schema";
 import { setActiveClientUpdate } from "@/features/client-updates/server/service";
 import { computers } from "@/features/computers/server";
@@ -33,17 +32,16 @@ describe.skipIf(!testDatabaseUrl)("concurrency on Postgres", () => {
     });
 
     test("only one first administrator, one redemption and one surviving administrator", async () => {
-        const siteUrl = "https://fleet.test";
-        const auth = { siteUrl, trustedOrigins: [siteUrl], allowRegistration: true, secret: "test-better-auth-secret-0123456789" };
         const password = "correct-horse-battery";
-        const registrations = await Promise.all([1, 2, 3].map((n) => registerFirstAccount({ db: database.db, auth },
-            new Request(siteUrl + "/auth/sign-up/email", {
-                method: "POST",
-                headers: { Origin: siteUrl, "Content-Type": "application/json" },
-                body: JSON.stringify({ email: "admin" + n + "@fleet.test", name: "First", password }),
-            }))));
-        expect(registrations.map((r) => r.status).sort()).toEqual([200, 400, 400]);
-        const [first] = await database.db.select().from(user);
+        const setups = await Promise.allSettled([1, 2, 3].map((n) =>
+            setupAdministrator(database.db, { email: "admin" + n + "@fleet.test", name: "First", password })));
+        expect(setups.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        for (const result of setups) {
+            if (result.status === "rejected") expect(result.reason).toMatchObject({ status: 409 });
+        }
+        const users = await database.db.select().from(user);
+        expect(users).toHaveLength(1);
+        const [first] = users;
         expect(first.role).toBe("administrator");
         const { token } = await inviteUser(database.db, first.id, { email: "second@fleet.test", role: "administrator" });
         const attempts = await Promise.allSettled([1, 2].map(() =>
