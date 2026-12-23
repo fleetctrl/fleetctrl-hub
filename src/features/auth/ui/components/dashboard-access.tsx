@@ -26,6 +26,11 @@ export function DashboardAccess({ children }: { children: ReactNode }) {
         Unable to check your session. Refresh to try again.
       </p>
     );
-  if (!session || !allowed) return <Spinner aria-label="Checking access" className="m-auto" />;
+  if (!session || !allowed)
+    return (
+      <div className="m-auto animate-appear">
+        <Spinner aria-label="Checking access" />
+      </div>
+    );
   return children;
 }
