@@ -29,6 +29,20 @@
       "when": 1797943030904,
       "tag": "0003_power_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798042088689,
+      "tag": "0004_wake_on_lan",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798044667539,
+      "tag": "0005_device_events",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,15 @@ export const hardwareSchema = z.object({
 
 export type Hardware = z.infer<typeof hardwareSchema>;
 
+/** Adapter that receives wake-up packets and the local network it belongs to. */
+export const networkSchema = z.object({
+    mac: z.string().regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/),
+    /** Network address with prefix length, such as `192.168.1.0/24`. */
+    subnet: z.cidrv4(),
+    /** Tells apart sites that use the same private subnet. */
+    gateway_mac: z.string().regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/).optional(),
+});
+
 /** Body of `PATCH /computer/hardware-sync` (and the legacy `/computer/rustdesk-sync`). */
 export const inventorySchema = z.object({
     name: z.string().optional(),
@@ -26,6 +35,7 @@ export const inventorySchema = z.object({
     intune_id: z.string().optional(),
     client_version: z.string().optional(),
     hardware: hardwareSchema.optional(),
+    network: networkSchema.optional(),
 });
 
 export type Inventory = z.infer<typeof inventorySchema>;
@@ -40,10 +50,11 @@ export const listComputersQuerySchema = z.object({
     numItems: z.coerce.number().int().positive().max(500),
 });
 
-/** One entry of the `presence` SSE event: the newest `last_connection` of a computer, in epoch ms. */
+/** One entry of the `presence` SSE event, times in epoch ms. */
 export const presenceUpdateSchema = z.object({
     id: z.string(),
     lastConnection: z.number(),
+    disconnectedAt: z.number().optional(),
 });
 
 export const presenceEventSchema = z.array(presenceUpdateSchema);
@@ -52,9 +63,26 @@ export type PresenceUpdate = z.infer<typeof presenceUpdateSchema>;
 
 export const PRESENCE_CHANNEL = "computer_presence";
 
-/** A computer counts as online when it was seen within this window. */
-export const ONLINE_WINDOW = 5 * 60 * 1000;
+/** A computer counts as online when it was seen within this window: the one-minute heartbeat plus slack for a slow request. */
+export const ONLINE_WINDOW = 75 * 1000;
 
-export function isOnline(lastConnection: number | undefined, now: number) {
-    return lastConnection !== undefined && now - lastConnection < ONLINE_WINDOW;
+/** Last check-in and last lost event stream of a computer. Both only move forward. */
+export type Presence = { lastConnection?: number; disconnectedAt?: number };
+
+/** A lost event stream ends the window early, until the computer checks in again. */
+export function isOnline({ lastConnection, disconnectedAt }: Presence, now: number) {
+    return lastConnection !== undefined
+        && now - lastConnection < ONLINE_WINDOW
+        && (disconnectedAt === undefined || disconnectedAt < lastConnection);
+}
+
+function newest(a: number | undefined, b: number | undefined) {
+    return a === undefined || b === undefined ? a ?? b : Math.max(a, b);
+}
+
+export function mergePresence(a: Presence | undefined, b: Presence | undefined): Presence {
+    return {
+        lastConnection: newest(a?.lastConnection, b?.lastConnection),
+        disconnectedAt: newest(a?.disconnectedAt, b?.disconnectedAt),
+    };
 }

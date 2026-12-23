@@ -72,7 +72,8 @@ Run the concurrency tests with `TEST_DATABASE_URL` set to a disposable PostgreSQ
 
 Heartbeats update `last_connection` and notify PostgreSQL subscribers in the same transaction.
 PostgreSQL delivers notifications after commit. The server shares a listener across browser connections
-and streams changes at `/api/admin/computers/presence`. The dashboard refreshes its queries after a
+and streams changes at `/api/admin/computers/presence`. Clients hold a similar stream at `/api/events` that
+[announces new tasks](device-events.md) and reveals when a PC shuts down. The dashboard refreshes its queries after a
 reconnect and derives offline status from elapsed time.
 
 The application runs Drizzle migrations before startup and ensures the RustFS bucket exists.

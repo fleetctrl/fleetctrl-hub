@@ -3,13 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore, type PropsWithChildren } from "react";
 import { useCurrentTime } from "@/hooks/use-current-time";
-import { isOnline, presenceEventSchema } from "../contract";
+import { isOnline, mergePresence, presenceEventSchema, type Presence, type PresenceUpdate } from "../contract";
 import { computerKeys, computersApiBase, type ComputerListItem } from "./api";
 
-export { isOnline, ONLINE_WINDOW } from "../contract";
+export { isOnline, mergePresence, ONLINE_WINDOW } from "../contract";
 
-// Newest pushed `last_connection` per computer, shared by every component in the tab.
-let latest = new Map<string, number>();
+// Newest pushed presence per computer, shared by every component in the tab.
+let latest = new Map<string, Presence>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -17,10 +17,10 @@ function subscribe(listener: () => void) {
     return () => listeners.delete(listener);
 }
 
-function applyUpdates(updates: { id: string; lastConnection: number }[]) {
+function applyUpdates(updates: PresenceUpdate[]) {
     const next = new Map(latest);
     for (const update of updates) {
-        if ((next.get(update.id) ?? 0) < update.lastConnection) next.set(update.id, update.lastConnection);
+        next.set(update.id, mergePresence(next.get(update.id), update));
     }
     latest = next;
     for (const listener of listeners) listener();
@@ -62,31 +62,25 @@ export function ComputerPresenceProvider({ children }: PropsWithChildren) {
     return children;
 }
 
-/** Newest pushed connection times, for components that summarize many computers. */
-export function usePushedConnections(): ReadonlyMap<string, number> {
+/** Newest pushed presence, for components that summarize many computers. */
+export function usePushedPresence(): ReadonlyMap<string, Presence> {
     return useSyncExternalStore(subscribe, () => latest, () => latest);
 }
 
-function newest(a: number | undefined, b: number | undefined) {
-    if (a === undefined) return b;
-    if (b === undefined) return a;
-    return Math.max(a, b);
-}
-
 /**
- * Online status from the newer of the queried and the pushed `lastConnection`. Going offline needs
- * no event: the 30 s clock tick ages the timestamp out.
+ * Online status from the queried and the pushed presence combined. Losing the network needs
+ * no event: the 10 s clock tick ages the timestamp out.
  */
-export function useComputerStatus(id: string, queriedLastConnection: number | undefined) {
-    const pushed = useSyncExternalStore(subscribe, () => latest.get(id), () => undefined);
+export function useComputerStatus(computer: Presence & { id: string }) {
+    const pushed = useSyncExternalStore(subscribe, () => latest.get(computer.id), () => undefined);
     const now = useCurrentTime();
-    const lastConnection = newest(pushed, queriedLastConnection);
-    return { lastConnection, isOnline: isOnline(lastConnection, now) };
+    const presence = mergePresence(computer, pushed);
+    return { lastConnection: presence.lastConnection, isOnline: isOnline(presence, now) };
 }
 
 /** Number of online computers among `computers`, live. */
-export function useOnlineCount(computers: { id: string; lastConnection?: number }[]) {
-    const pushed = usePushedConnections();
+export function useOnlineCount(computers: (Presence & { id: string })[]) {
+    const pushed = usePushedPresence();
     const now = useCurrentTime();
-    return computers.filter((computer) => isOnline(newest(pushed.get(computer.id), computer.lastConnection), now)).length;
+    return computers.filter((computer) => isOnline(mergePresence(computer, pushed.get(computer.id)), now)).length;
 }

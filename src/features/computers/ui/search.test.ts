@@ -8,6 +8,7 @@ const pc = {
   osVersion: undefined,
   intuneId: undefined,
   lastConnection: undefined,
+  disconnectedAt: undefined,
   name: "Prague-Desk",
   loginUser: "Milan",
   ip: "10.5.0.8",

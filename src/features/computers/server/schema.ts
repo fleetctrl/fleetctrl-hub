@@ -17,8 +17,14 @@ export const computers = pgTable("computers", {
     clientVersion: text(),
     intuneId: text(),
     lastConnection: timestamptz(),
+    /** Newest event stream; only the end of this one counts as a disconnect. */
+    connectionId: text(),
+    disconnectedAt: timestamptz(),
     lastInventoryAt: timestamptz(),
     hardware: jsonb().$type<Hardware>(),
+    mac: text(),
+    subnet: text(),
+    gatewayMac: text(),
     searchText: text().generatedAlwaysAs(sql`lower(name || ' ' || coalesce(login_user, ''))`),
 }, (t) => [
     uniqueIndex("computers_jkt_unique").on(t.jkt).where(sql`jkt is not null`),

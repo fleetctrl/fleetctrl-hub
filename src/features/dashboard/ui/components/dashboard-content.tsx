@@ -25,10 +25,11 @@ import { useApps } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
   isOnline,
+  mergePresence,
   matchesComputer,
   useComputers,
   useComputer,
-  usePushedConnections,
+  usePushedPresence,
   DeleteComputerDialog,
   type ComputerListItem,
 } from "@/features/computers/ui";
@@ -80,7 +81,7 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
   const admin = useIsAdministrator();
   const release = useActiveClientUpdate(admin);
   const version = admin ? release?.version : undefined;
-  const pushed = usePushedConnections();
+  const pushed = usePushedPresence();
   const now = useCurrentTime();
   const [{ device, view: selectedView, sort, desc, search: query }, setParams] = useQueryStates(params);
   const view = !admin && selectedView === "Updates" ? "All" : selectedView;
@@ -90,11 +91,11 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
     return (computers ?? [])
       .map((computer) => {
-        const seen = Math.max(computer.lastConnection ?? 0, pushed.get(computer.id) ?? 0);
+        const presence = mergePresence(computer, pushed.get(computer.id));
         return {
           computer,
-          seen,
-          online: isOnline(seen, now),
+          seen: presence.lastConnection ?? 0,
+          online: isOnline(presence, now),
           update: !!version && computer.clientVersion !== version,
         };
       })

@@ -12,7 +12,7 @@ import { enrollmentTokens, refreshTokens } from "@/features/device-auth/server/s
 import { createEnrollmentToken, enroll, refreshTokensFor } from "@/features/device-auth/server/service";
 import { files } from "@/features/files/server";
 import { computerGroupMembers, computerGroups } from "@/features/groups/server/schema";
-import { cancelPowerTask, queuePowerTask, updateTaskStatus } from "@/features/tasks/server/service";
+import { cancelPowerTask, queuePowerTask, queueWakeRequest, updateTaskStatus } from "@/features/tasks/server/service";
 import { createPostgresTestDatabase, testDatabaseUrl } from "@/server/testing/postgres";
 
 // Exercise transaction guarantees with parallel connections. Run with TEST_DATABASE_URL=postgres://... pnpm test.
@@ -105,6 +105,17 @@ describe.skipIf(!testDatabaseUrl)("concurrency on Postgres", () => {
             claim(), claim(), cancelPowerTask(db, taskId).then(() => true, () => false),
         ]);
         expect(attempts.filter(Boolean)).toHaveLength(1);
+    });
+
+    test("one wake request wins", async () => {
+        const { db } = database;
+        const subnet = "10.9.0.0/24";
+        const [pc] = await db.insert(computers).values([
+            { name: "asleep", mac: "00:00:5e:00:53:01", subnet },
+            { name: "awake", mac: "00:00:5e:00:53:02", subnet, lastConnection: new Date() },
+        ]).returning();
+        const results = await Promise.allSettled(Array.from({ length: 8 }, () => queueWakeRequest(db, pc.id)));
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     });
 
     test("concurrent first install reports create one row", async () => {

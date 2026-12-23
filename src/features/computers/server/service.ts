@@ -1,8 +1,8 @@
-import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Database } from "@/server/db/client";
 import type { EventEmitter } from "@/server/events";
 import { paginate } from "@/server/pagination";
-import { PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
+import { isOnline, ONLINE_WINDOW, PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
 import { computers, type ComputerRow } from "./schema";
 
 export async function getComputer(db: Database, computerId: string): Promise<ComputerRow | null> {
@@ -25,21 +25,55 @@ export async function updateComputerIdentity(tx: Database, computerId: string, v
     await tx.update(computers).set(values).where(eq(computers.id, computerId));
 }
 
+/** Current presence of a computer row. */
+export function isComputerOnline(computer: ComputerRow) {
+    return isOnline({
+        lastConnection: computer.lastConnection?.getTime(),
+        disconnectedAt: computer.disconnectedAt?.getTime(),
+    }, Date.now());
+}
+
+/** Postgres delivers notifications on commit only, so a rolled-back write never broadcasts. */
+async function notifyPresence(tx: Database, update: PresenceUpdate) {
+    await tx.execute(sql`select pg_notify(${PRESENCE_CHANNEL}, ${JSON.stringify(update)})`);
+}
+
 /**
- * The only writer of `last_connection`. Notifies `computer_presence` in the same transaction;
- * Postgres delivers notifications on commit only, so a rolled-back write never broadcasts.
+ * The only writer of `last_connection`. Notifies `computer_presence` in the same transaction.
+ * An event stream passes its `connectionId` when it opens.
  */
-export async function recordPresence(tx: Database, computerId: string): Promise<Date> {
+export async function recordPresence(tx: Database, computerId: string, connectionId?: string): Promise<Date> {
     const now = new Date();
     const [row] = await tx
         .update(computers)
-        .set({ lastConnection: now })
+        .set({ lastConnection: now, connectionId })
         .where(eq(computers.id, computerId))
-        .returning({ lastConnection: computers.lastConnection });
+        .returning({ id: computers.id });
     if (!row) throw new Error("Computer not found");
-    const update: PresenceUpdate = { id: computerId, lastConnection: now.getTime() };
-    await tx.execute(sql`select pg_notify(${PRESENCE_CHANNEL}, ${JSON.stringify(update)})`);
+    await notifyPresence(tx, { id: computerId, lastConnection: now.getTime() });
     return now;
+}
+
+/**
+ * Marks a computer offline after its event stream ended at `endedAt`, unless it has opened a newer
+ * stream or checked in since then.
+ */
+export async function recordDisconnect(tx: Database, computerId: string, connectionId: string, endedAt: Date) {
+    const [row] = await tx
+        .update(computers)
+        .set({ disconnectedAt: new Date() })
+        .where(and(
+            eq(computers.id, computerId),
+            eq(computers.connectionId, connectionId),
+            lte(computers.lastConnection, endedAt),
+        ))
+        .returning({ lastConnection: computers.lastConnection, disconnectedAt: computers.disconnectedAt });
+    if (!row?.lastConnection || !row.disconnectedAt) return;
+    await notifyPresence(tx, {
+        id: computerId,
+        lastConnection: row.lastConnection.getTime(),
+        disconnectedAt: row.disconnectedAt.getTime(),
+    });
 }
 
 type RuleField = "name" | "ip" | "os" | "osVersion" | "loginUser" | "clientVersion" | "intuneId";
@@ -78,6 +112,11 @@ export async function updateInventory(
         lastInventoryAt: new Date(),
     };
     if (data.hardware !== undefined) updates.hardware = data.hardware;
+    if (data.network !== undefined) {
+        updates.mac = data.network.mac;
+        updates.subnet = data.network.subnet;
+        updates.gatewayMac = data.network.gateway_mac ?? null;
+    }
 
     if (data.rustdesk_id !== undefined) {
         // Older clients can send an empty string when RustDesk is unavailable.
@@ -102,6 +141,31 @@ export async function updateInventory(
     if (ruleFieldsChanged) {
         await events.emit(tx, "computer.ruleFieldsChanged", { computerId });
     }
+}
+
+/**
+ * Online computers on the same local network, best matches first. The gateway tells apart sites with
+ * the same subnet; a computer that could not resolve its gateway matches by subnet alone.
+ * Clients that don't report a network also don't know WAKE tasks, so they never match.
+ */
+export async function findNetworkPeers(
+    db: Database,
+    computer: Pick<ComputerRow, "id" | "subnet" | "gatewayMac">,
+    limit: number,
+): Promise<ComputerRow[]> {
+    const { id, subnet, gatewayMac } = computer;
+    if (!subnet) return [];
+    const sameGateway = gatewayMac ? eq(computers.gatewayMac, gatewayMac) : undefined;
+    return db.select().from(computers)
+        .where(and(
+            ne(computers.id, id),
+            eq(computers.subnet, subnet),
+            gt(computers.lastConnection, new Date(Date.now() - ONLINE_WINDOW)),
+            or(isNull(computers.disconnectedAt), lt(computers.disconnectedAt, computers.lastConnection)),
+            sameGateway && or(sameGateway, isNull(computers.gatewayMac)),
+        ))
+        .orderBy(sql`${computers.gatewayMac} is null`, desc(computers.lastInventoryAt), asc(computers.id))
+        .limit(limit);
 }
 
 export async function listComputers(db: Database): Promise<ComputerRow[]> {

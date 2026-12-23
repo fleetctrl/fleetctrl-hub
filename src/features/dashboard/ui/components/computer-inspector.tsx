@@ -48,7 +48,7 @@ export function ComputerInspector({
 }
 
 function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
-  const { isOnline, lastConnection } = useComputerStatus(computer.id, computer.lastConnection);
+  const { isOnline, lastConnection } = useComputerStatus(computer);
   const admin = useIsAdministrator();
   return (
     <div className="@container w-full min-w-0">

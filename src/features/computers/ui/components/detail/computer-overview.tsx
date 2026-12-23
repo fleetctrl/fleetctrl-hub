@@ -37,6 +37,11 @@ export function ComputerOverview({
           <DetailRow label="IP address">
             <CopyValue value={computer.ip} label="IP address" />
           </DetailRow>
+          {computer.mac && (
+            <DetailRow label="MAC address">
+              <CopyValue value={computer.mac} label="MAC address" />
+            </DetailRow>
+          )}
           <DetailRow label="Last check-in">
             {lastConnection ? new Date(lastConnection).toLocaleString() : "—"}
           </DetailRow>
