@@ -6,7 +6,7 @@ When RustDesk is installed, the Windows client includes its numeric ID as the op
 
 Administrators can view and copy the last reported RustDesk ID in **Fleet → computer details → Overview → Management**. The Hub omits it from fleet lists and ordinary user responses. The dashboard cannot change RustDesk passwords or network settings. `POST /api/admin/tasks` returns HTTP 410. Existing clients can still report inventory and finish previously queued tasks. Task history in the admin API omits command payloads.
 
-For restart and shutdown, see [power actions and the Windows client patch](power-actions.md).
+For restart and shutdown, see [power actions and the Windows client patch](power-actions.md). The optional `network` object is described in [Wake a Windows PC](wake-on-lan.md).
 
 New clients send these requests on startup and then independently:
 
@@ -15,7 +15,7 @@ New clients send these requests on startup and then independently:
 | `POST /computer/heartbeat` | 1 minute | Updates only `last_connection` using server time; no request body required. |
 | `PATCH /computer/hardware-sync` | 1 hour | Updates device inventory and `last_inventory_at`, leaving presence unchanged. |
 
-Both routes use the existing bearer token + DPoP authentication. Device identity comes from the verified token, never from the request body. Manual client device/full synchronization also refreshes inventory. The UI marks devices offline after five minutes without a check-in and reevaluates presence every 30 seconds.
+Both routes use the existing bearer token + DPoP authentication. Device identity comes from the verified token, never from the request body. Manual client device/full synchronization also refreshes inventory. The UI marks devices offline after 75 seconds without a check-in and reevaluates presence every 10 seconds. One missed heartbeat therefore shows a running PC as offline until the next one arrives.
 
 Inventory includes the existing device fields and an optional `hardware` object:
 

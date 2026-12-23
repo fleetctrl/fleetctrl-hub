@@ -106,6 +106,7 @@ describe("protected routes", () => {
                 cpu_name: "CPU", cpu_cores: 4, cpu_logical_processors: 8, ram_bytes: 17179869184,
                 system_drive: "C:", system_drive_total_bytes: 512000000000, system_drive_free_bytes: 1000,
             },
+            network: { mac: "00:00:5e:00:53:01", subnet: "10.0.0.0/24", gateway_mac: "00:00:5e:00:53:fe" },
         };
         expect(await json(await device.call("PATCH", "/computer/hardware-sync", { body }))).toEqual({ status: 200, body: { status: "ok" } });
         expect(await json(await device.call("PATCH", "/computer/rustdesk-sync", { body: { name: "contract-pc" } })))

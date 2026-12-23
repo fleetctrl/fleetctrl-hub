@@ -19,6 +19,9 @@ export const computers = pgTable("computers", {
     lastConnection: timestamptz(),
     lastInventoryAt: timestamptz(),
     hardware: jsonb().$type<Hardware>(),
+    mac: text(),
+    subnet: text(),
+    gatewayMac: text(),
     searchText: text().generatedAlwaysAs(sql`lower(name || ' ' || coalesce(login_user, ''))`),
 }, (t) => [
     uniqueIndex("computers_jkt_unique").on(t.jkt).where(sql`jkt is not null`),

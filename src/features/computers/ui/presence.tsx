@@ -75,7 +75,7 @@ function newest(a: number | undefined, b: number | undefined) {
 
 /**
  * Online status from the newer of the queried and the pushed `lastConnection`. Going offline needs
- * no event: the 30 s clock tick ages the timestamp out.
+ * no event: the 10 s clock tick ages the timestamp out.
  */
 export function useComputerStatus(id: string, queriedLastConnection: number | undefined) {
     const pushed = useSyncExternalStore(subscribe, () => latest.get(id), () => undefined);

@@ -15,6 +15,15 @@ export const hardwareSchema = z.object({
 
 export type Hardware = z.infer<typeof hardwareSchema>;
 
+/** Adapter that receives wake-up packets and the local network it belongs to. */
+export const networkSchema = z.object({
+    mac: z.string().regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/),
+    /** Network address with prefix length, such as `192.168.1.0/24`. */
+    subnet: z.cidrv4(),
+    /** Tells apart sites that use the same private subnet. */
+    gateway_mac: z.string().regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/).optional(),
+});
+
 /** Body of `PATCH /computer/hardware-sync` (and the legacy `/computer/rustdesk-sync`). */
 export const inventorySchema = z.object({
     name: z.string().optional(),
@@ -26,6 +35,7 @@ export const inventorySchema = z.object({
     intune_id: z.string().optional(),
     client_version: z.string().optional(),
     hardware: hardwareSchema.optional(),
+    network: networkSchema.optional(),
 });
 
 export type Inventory = z.infer<typeof inventorySchema>;
@@ -52,8 +62,8 @@ export type PresenceUpdate = z.infer<typeof presenceUpdateSchema>;
 
 export const PRESENCE_CHANNEL = "computer_presence";
 
-/** A computer counts as online when it was seen within this window. */
-export const ONLINE_WINDOW = 5 * 60 * 1000;
+/** A computer counts as online when it was seen within this window: the one-minute heartbeat plus slack for a slow request. */
+export const ONLINE_WINDOW = 75 * 1000;
 
 export function isOnline(lastConnection: number | undefined, now: number) {
     return lastConnection !== undefined && now - lastConnection < ONLINE_WINDOW;

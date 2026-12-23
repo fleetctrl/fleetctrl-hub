@@ -6,6 +6,7 @@ export {
     countComputers,
     createComputer,
     findComputerByJkt,
+    findNetworkPeers,
     getComputer,
     listComputers,
     pickComputers,

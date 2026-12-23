@@ -1,6 +1,6 @@
 "use client";
 
-import { Power, RotateCw } from "lucide-react";
+import { Power, RotateCw, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -16,7 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/call";
 import { POWER_TASKS } from "../contract";
-import { usePowerTask, type PowerAction } from "./api";
+import { usePowerTask, useWakeRequest, type PowerAction } from "./api";
 
 const actions = {
   RESTART: { label: "Restart", Icon: RotateCw },
@@ -27,7 +27,9 @@ type Props = { computerId: string; name: string; isOnline: boolean };
 
 export function PowerActions({ computerId, name, isOnline }: Props) {
   const { task, isError, busy, sending, submit } = usePowerTask(computerId);
+  const wake = useWakeRequest(computerId);
   const disabled = !isOnline || busy || isError;
+  const showWake = !!wake.request && (!task || wake.request.createdAt > task.createdAt);
 
   async function request(action: PowerAction) {
     try {
@@ -38,10 +40,24 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
     }
   }
 
+  async function requestWake() {
+    try {
+      await wake.submit();
+      toast.success(`Waking ${name || computerId}`);
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Couldn’t confirm the request. Check its status before trying again.");
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5 @lg:ml-auto @lg:items-end">
       <div className="flex gap-2">
-        {POWER_TASKS.map((type) => {
+        {!isOnline && (
+          <Button variant="outline" size="sm" disabled={wake.busy || wake.isError} onClick={() => void requestWake()}>
+            <Zap /> Wake
+          </Button>
+        )}
+        {isOnline && POWER_TASKS.map((type) => {
           const { label, Icon } = actions[type];
           return (
             <AlertDialog key={type}>
@@ -74,7 +90,16 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
         })}
       </div>
       <div role="status" className="text-xs text-muted-foreground empty:hidden @lg:text-right">
-        {isError ? "Power status unavailable" : task && (
+        {isError || wake.isError ? "Power status unavailable" : showWake && wake.request ? (
+          <span className="[overflow-wrap:anywhere]">
+            Wake · {new Date(wake.request.createdAt).toLocaleString()} ·{" "}
+            {{
+              PENDING: wake.request.packetSent ? "Packet sent, waiting for PC to start" : "Waiting for a PC on the same network",
+              SUCCESS: "PC came online",
+              ERROR: <span className="text-destructive">{wake.request.error}</span>,
+            }[wake.request.status]}
+          </span>
+        ) : task && (
           <span className="[overflow-wrap:anywhere]">
             {task.taskType === "RESTART" ? "Restart" : "Shutdown"} · {new Date(task.createdAt).toLocaleString()} ·{" "}
             {{

@@ -2,9 +2,9 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { EventBus } from "@/server/events";
 import { createTestDatabase, type TestDatabase } from "@/server/testing/db";
-import { inventorySchema } from "../contract";
+import { inventorySchema, isOnline } from "../contract";
 import { computers } from "./schema";
-import { listComputersPaginated, recordPresence, updateInventory } from "./service";
+import { findNetworkPeers, listComputersPaginated, recordPresence, updateInventory } from "./service";
 
 const hardware = {
     cpu_name: "Test CPU", cpu_cores: 4, cpu_logical_processors: 8,
@@ -45,6 +45,13 @@ describe("device presence and inventory", () => {
         expect((await get(other)).lastConnection!.getTime()).toBe(3);
     });
 
+    test("a PC stays online between one-minute heartbeats and goes offline soon after one is missed", () => {
+        const now = Date.now();
+        expect(isOnline(now - 70_000, now)).toBe(true);
+        expect(isOnline(now - 80_000, now)).toBe(false);
+        expect(isOnline(undefined, now)).toBe(false);
+    });
+
     test("inventory leaves presence unchanged and preserves omitted hardware", async () => {
         const id = await insert({ lastConnection: new Date(1) });
         await t.db.transaction((tx) => updateInventory(tx, events, id, { hardware }, { legacyPresence: false }));
@@ -63,6 +70,40 @@ describe("device presence and inventory", () => {
             await t.db.transaction((tx) => updateInventory(tx, events, id, data, { legacyPresence: false }));
             expect((await get(id)).rustdeskId).toBe(1234567890);
         }
+    });
+
+    test("network inventory is replaced as a whole and kept when omitted", async () => {
+        const id = await insert({});
+        const report = (data: Parameters<typeof updateInventory>[3]) =>
+            t.db.transaction((tx) => updateInventory(tx, events, id, data, { legacyPresence: false }));
+        const network = { mac: "00:00:5e:00:53:01", subnet: "10.0.0.0/24" };
+        await report({ network: { ...network, gateway_mac: "00:00:5e:00:53:fe" } });
+        await report({});
+        expect(await get(id)).toMatchObject({ mac: network.mac, subnet: network.subnet, gatewayMac: "00:00:5e:00:53:fe" });
+        await report({ network: { ...network, subnet: "10.0.1.0/24" } });
+        expect(await get(id)).toMatchObject({ mac: network.mac, subnet: "10.0.1.0/24", gatewayMac: null });
+        for (const invalid of [{ ...network, mac: "nope" }, { ...network, subnet: "10.0.0.1" }, { mac: network.mac }]) {
+            expect(inventorySchema.safeParse({ network: invalid }).success).toBe(false);
+        }
+    });
+
+    test("network peers are online PCs behind the same gateway, exact matches first", async () => {
+        const subnet = "192.168.1.0/24";
+        const [now, gatewayMac] = [new Date(), "00:00:5e:00:53:fe"];
+        const id = await insert({ subnet, gatewayMac, lastConnection: now });
+        const unresolved = await insert({ subnet, lastConnection: now });
+        const exact = await insert({ subnet, gatewayMac, lastConnection: now });
+        await insert({ subnet, gatewayMac, lastConnection: new Date(0) });
+        await insert({ subnet, gatewayMac });
+        await insert({ subnet, gatewayMac: "00:00:5e:00:53:aa", lastConnection: now });
+        await insert({ subnet: "192.168.2.0/24", gatewayMac, lastConnection: now });
+        await insert({ lastConnection: now });
+        const peers = async (computer: Parameters<typeof findNetworkPeers>[1], limit = 10) =>
+            (await findNetworkPeers(t.db, computer, limit)).map((row) => row.id);
+        expect(await peers({ id, subnet, gatewayMac })).toEqual([exact, unresolved]);
+        expect(await peers({ id, subnet, gatewayMac }, 1)).toEqual([exact]);
+        expect(await peers({ id, subnet, gatewayMac: null })).toHaveLength(3);
+        expect(await peers({ id, subnet: null, gatewayMac })).toEqual([]);
     });
 
     test("legacy sync still refreshes presence", async () => {

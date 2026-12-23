@@ -1,8 +1,8 @@
-import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Database } from "@/server/db/client";
 import type { EventEmitter } from "@/server/events";
 import { paginate } from "@/server/pagination";
-import { PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
+import { ONLINE_WINDOW, PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
 import { computers, type ComputerRow } from "./schema";
 
 export async function getComputer(db: Database, computerId: string): Promise<ComputerRow | null> {
@@ -78,6 +78,11 @@ export async function updateInventory(
         lastInventoryAt: new Date(),
     };
     if (data.hardware !== undefined) updates.hardware = data.hardware;
+    if (data.network !== undefined) {
+        updates.mac = data.network.mac;
+        updates.subnet = data.network.subnet;
+        updates.gatewayMac = data.network.gateway_mac ?? null;
+    }
 
     if (data.rustdesk_id !== undefined) {
         // Older clients can send an empty string when RustDesk is unavailable.
@@ -102,6 +107,30 @@ export async function updateInventory(
     if (ruleFieldsChanged) {
         await events.emit(tx, "computer.ruleFieldsChanged", { computerId });
     }
+}
+
+/**
+ * Online computers on the same local network, best matches first. The gateway tells apart sites with
+ * the same subnet; a computer that could not resolve its gateway matches by subnet alone.
+ * Clients that don't report a network also don't know WAKE tasks, so they never match.
+ */
+export async function findNetworkPeers(
+    db: Database,
+    computer: Pick<ComputerRow, "id" | "subnet" | "gatewayMac">,
+    limit: number,
+): Promise<ComputerRow[]> {
+    const { id, subnet, gatewayMac } = computer;
+    if (!subnet) return [];
+    const sameGateway = gatewayMac ? eq(computers.gatewayMac, gatewayMac) : undefined;
+    return db.select().from(computers)
+        .where(and(
+            ne(computers.id, id),
+            eq(computers.subnet, subnet),
+            gt(computers.lastConnection, new Date(Date.now() - ONLINE_WINDOW)),
+            sameGateway && or(sameGateway, isNull(computers.gatewayMac)),
+        ))
+        .orderBy(sql`${computers.gatewayMac} is null`, desc(computers.lastInventoryAt), asc(computers.id))
+        .limit(limit);
 }
 
 export async function listComputers(db: Database): Promise<ComputerRow[]> {

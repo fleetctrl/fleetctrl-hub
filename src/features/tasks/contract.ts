@@ -10,6 +10,8 @@ export function isActiveTask(status?: TaskStatus | "CANCELLED") {
 export const POWER_TASKS = ["RESTART", "SHUTDOWN"] as const;
 export type PowerTask = (typeof POWER_TASKS)[number];
 
+export const wakeRequestSchema = z.strictObject({ computerId: z.string().trim().min(1) });
+
 export const powerTaskSchema = z.strictObject({
     computerId: z.string().trim().min(1),
     taskType: z.enum(POWER_TASKS),

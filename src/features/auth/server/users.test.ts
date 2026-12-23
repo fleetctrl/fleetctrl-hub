@@ -53,7 +53,7 @@ test("setup closes after the first account and only an administrator can manage 
         ["GET", "/users"], ["POST", "/users"], ["POST", "/users/invitations"], ["PATCH", "/users/" + id],
         ["DELETE", "/computers/example"], ["GET", "/enrollment-tokens/all"], ["GET", "/groups/static"],
         ["GET", "/apps/all"], ["GET", "/client-updates/active"], ["POST", "/files"], ["POST", "/tasks"],
-        ["DELETE", "/tasks/power/id"], ["POST", "/tasks/power"], ["GET", "/tasks/power/pc"],
+        ["DELETE", "/tasks/power/id"], ["POST", "/tasks/power"], ["GET", "/tasks/power/pc"], ["POST", "/tasks/wake"], ["GET", "/tasks/wake/pc"],
     ]) {
         expect((await adminRequest(server, cookie, method, path, method === "GET" ? undefined : member)).status, method + " " + path).toBe(403);
     }
