@@ -68,6 +68,24 @@ describe("admin API", () => {
         }
     });
 
+    test("computer details keep omitted sections and replace reported ones", async () => {
+        const path = `/computers/${device.deviceId}/details`;
+        const report = async (details: unknown) =>
+            (await device.call("PATCH", "/computer/hardware-sync", { body: { details } })).status;
+        expect((await admin("GET", path)).body).toBeNull();
+        const git = { name: "Git", version: "2.50", scope: "machine" };
+        const zoom = { name: "Zoom", scope: "user" };
+        const security = { secure_boot: true, tpm_version: "2.0" };
+        expect(await report({ security, applications: [git, zoom] })).toBe(200);
+        expect(await report({ applications: [git], future_section: [1] })).toBe(200);
+        expect((await device.call("PATCH", "/computer/hardware-sync", { body: {} })).status).toBe(200);
+        expect((await admin("GET", path)).body).toEqual({ updatedAt: expect.any(Number), security, applications: [git] });
+        expect(await report({ applications: [] })).toBe(200);
+        expect(await report({ applications: [{ version: "1" }] })).toBe(400);
+        expect((await admin("GET", path)).body).toMatchObject({ security, applications: [] });
+        expect((await admin("GET", `/computers/${device.deviceId}`)).body).not.toHaveProperty("applications");
+    });
+
     test("domain errors keep their message", async () => {
         await admin("POST", "/groups/static", { displayName: "dup" });
         expect(await admin("POST", "/groups/static", { displayName: "dup" })).toEqual(expect.objectContaining({

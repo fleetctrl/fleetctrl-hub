@@ -1,4 +1,4 @@
-import type { ComputerRow } from "./schema";
+import type { ComputerDetailsRow, ComputerRow } from "./schema";
 
 const ms = (value: Date | null) => value?.getTime();
 const opt = <T>(value: T | null) => value ?? undefined;
@@ -56,6 +56,21 @@ export function toComputerDetail(c: ComputerRow, isAdministrator: boolean) {
         mac: isAdministrator ? opt(c.mac) : undefined,
         intuneId: opt(c.intuneId),
         createdAt: c.createdAt.getTime(),
+    };
+}
+
+export function toComputerDetails({ data, updatedAt }: ComputerDetailsRow) {
+    return {
+        updatedAt: updatedAt.getTime(),
+        device: data.device,
+        windows: data.windows,
+        security: data.security,
+        memoryModules: data.memory_modules,
+        graphics: data.graphics,
+        disks: data.disks,
+        volumes: data.volumes,
+        adapters: data.adapters,
+        applications: data.applications,
     };
 }
 

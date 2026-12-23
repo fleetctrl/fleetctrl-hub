@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, index, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createdAt, primaryId, timestamptz } from "@/server/db/columns";
-import type { Hardware } from "../contract";
+import type { Details, Hardware } from "../contract";
 
 export const computers = pgTable("computers", {
     id: primaryId(),
@@ -35,4 +35,12 @@ export const computers = pgTable("computers", {
     index("computers_name_trgm").using("gin", sql`lower(name) gin_trgm_ops`),
 ]);
 
+/** Extended inventory, kept apart because lists load whole `computers` rows. */
+export const computerDetails = pgTable("computer_details", {
+    computerId: text().primaryKey().references(() => computers.id, { onDelete: "cascade" }),
+    updatedAt: timestamptz().notNull(),
+    data: jsonb().$type<Details>().notNull(),
+});
+
+export type ComputerDetailsRow = typeof computerDetails.$inferSelect;
 export type ComputerRow = typeof computers.$inferSelect;

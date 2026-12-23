@@ -24,6 +24,90 @@ export const networkSchema = z.object({
     gateway_mac: z.string().regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/).optional(),
 });
 
+const text = z.string().optional();
+const epochMs = z.number().int().optional();
+
+/**
+ * Extended inventory. The client omits a section it could not read, which keeps the last reported
+ * one. Labels such as `chassis` are plain strings, so a newer client can add values.
+ */
+export const detailsSchema = z.object({
+    device: z.object({
+        manufacturer: text,
+        model: text,
+        serial_number: text,
+        chassis: text,
+        bios_version: text,
+        bios_date: text,
+    }),
+    windows: z.object({
+        display_version: text,
+        build: text,
+        installed_at: epochMs,
+        last_boot_at: epochMs,
+        domain: text,
+        reboot_pending: z.boolean(),
+    }),
+    security: z.object({
+        /** Missing on computers without UEFI. */
+        secure_boot: z.boolean().optional(),
+        /** Missing when no TPM was found. */
+        tpm_version: text,
+    }),
+    memory_modules: z.array(z.object({
+        slot: text,
+        size_bytes: byteCount,
+        type: text,
+        speed_mts: z.number().int().nonnegative().optional(),
+        manufacturer: text,
+        part_number: text,
+    })),
+    graphics: z.array(z.object({
+        name: z.string(),
+        driver_version: text,
+        memory_bytes: byteCount.optional(),
+    })),
+    disks: z.array(z.object({
+        name: z.string(),
+        media_type: text,
+        bus_type: text,
+        size_bytes: byteCount,
+        health: text,
+    })),
+    volumes: z.array(z.object({
+        drive: z.string(),
+        label: text,
+        file_system: text,
+        total_bytes: byteCount,
+        free_bytes: byteCount,
+        /** Missing when the protection status is unknown. */
+        bitlocker: z.boolean().optional(),
+    })),
+    adapters: z.array(z.object({
+        name: z.string(),
+        description: text,
+        type: z.string(),
+        mac: text,
+        physical: z.boolean(),
+        connected: z.boolean(),
+        speed_bps: byteCount.optional(),
+        dhcp: z.boolean(),
+        addresses: z.array(z.string()).optional(),
+        gateways: z.array(z.string()).optional(),
+        dns_servers: z.array(z.string()).optional(),
+    })),
+    applications: z.array(z.object({
+        name: z.string(),
+        version: text,
+        publisher: text,
+        installed_on: z.iso.date().optional(),
+        architecture: text,
+        scope: z.string(),
+    })),
+}).partial();
+
+export type Details = z.infer<typeof detailsSchema>;
+
 /** Body of `PATCH /computer/hardware-sync` (and the legacy `/computer/rustdesk-sync`). */
 export const inventorySchema = z.object({
     name: z.string().optional(),
@@ -36,6 +120,7 @@ export const inventorySchema = z.object({
     client_version: z.string().optional(),
     hardware: hardwareSchema.optional(),
     network: networkSchema.optional(),
+    details: detailsSchema.optional(),
 });
 
 export type Inventory = z.infer<typeof inventorySchema>;

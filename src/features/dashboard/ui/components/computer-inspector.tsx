@@ -6,11 +6,25 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsAdministrator } from "@/features/auth/ui";
 import { AssignedApps, ComputerGroups, useComputerAssignments } from "@/features/apps/ui";
-import { ComputerOverview, useComputerStatus, type ComputerDetail } from "@/features/computers/ui";
+import {
+  ComputerInventory,
+  ComputerOverview,
+  InstalledSoftware,
+  useComputerDetails,
+  useComputerStatus,
+  type ComputerDetail,
+} from "@/features/computers/ui";
 import { PowerActions } from "@/features/tasks/ui";
 import { cn, relativeTime } from "@/lib/utils";
 
-const tabs = ["overview", "apps", "groups"] as const;
+const tabs = ["overview", "inventory", "software", "apps", "groups"] as const;
+const labels = {
+  overview: "Overview",
+  inventory: "Inventory",
+  software: "Software",
+  apps: "Apps",
+  groups: "Groups",
+} satisfies Record<(typeof tabs)[number], string>;
 const tabParam = parseAsStringLiteral(tabs).withDefault("overview");
 
 export function useInspectorTab() {
@@ -91,9 +105,12 @@ function AssignmentTabs({ computer, tab, lastConnection }: {
   lastConnection?: number;
 }) {
   const { data, isError, refetch } = useComputerAssignments(computer.id);
+  const { data: details } = useComputerDetails(computer.id);
   const failed = data?.apps.filter((app) => app.status === "ERROR").length ?? 0;
   const counts = {
     overview: undefined,
+    inventory: undefined,
+    software: details?.applications?.length,
     apps: data?.apps.length,
     groups: data && data.staticGroups.length + data.dynamicGroups.length,
   };
@@ -110,7 +127,7 @@ function AssignmentTabs({ computer, tab, lastConnection }: {
             value={name}
             className="cursor-pointer gap-1.5 rounded-none border-b-2 border-transparent px-0 pb-2.5 text-[13px] hover:text-foreground focus-visible:ring-inset data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
-            {{ overview: "Overview", apps: "Apps", groups: "Groups" }[name]}
+            {labels[name]}
             {counts[name] !== undefined && (
               <span className="text-xs font-normal tabular-nums text-muted-foreground">{counts[name]}</span>
             )}
@@ -125,6 +142,12 @@ function AssignmentTabs({ computer, tab, lastConnection }: {
       </TabsList>
       <TabsContent value="overview" className="mt-5 pb-5">
         <ComputerOverview computer={computer} lastConnection={lastConnection} />
+      </TabsContent>
+      <TabsContent value="inventory" className="mt-5 pb-5">
+        <ComputerInventory computerId={computer.id} />
+      </TabsContent>
+      <TabsContent value="software" className="mt-5 pb-5">
+        <InstalledSoftware computerId={computer.id} />
       </TabsContent>
       {(["apps", "groups"] as const).map((name) => (
         <TabsContent key={name} value={name} className="mt-5 space-y-4 pb-5">

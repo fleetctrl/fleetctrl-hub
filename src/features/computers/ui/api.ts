@@ -1,6 +1,7 @@
 "use client";
 
 import { hc, type InferResponseType } from "hono/client";
+import { useQuery } from "@tanstack/react-query";
 import { call } from "@/lib/api/call";
 import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
 import type { ComputersAdminRoutes } from "../server/admin.routes";
@@ -24,6 +25,16 @@ export function useComputers() {
 /** `null` when the computer does not exist. */
 export function useComputer(id: string) {
     return useApiQuery([...computerKeys.all, "detail", id], () => call(client[":id"].$get({ param: { id } })));
+}
+
+export type ComputerDetails = NonNullable<InferResponseType<(typeof client)[":id"]["details"]["$get"]>>;
+
+/** Extended inventory for administrators. `null` until a client reports it. */
+export function useComputerDetails(id: string) {
+    return useQuery({
+        queryKey: [...computerKeys.all, "details", id],
+        queryFn: () => call(client[":id"].details.$get({ param: { id } })),
+    });
 }
 
 export function useRemoveComputer() {

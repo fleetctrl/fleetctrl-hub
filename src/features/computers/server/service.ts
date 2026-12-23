@@ -3,10 +3,15 @@ import type { Database } from "@/server/db/client";
 import type { EventEmitter } from "@/server/events";
 import { paginate } from "@/server/pagination";
 import { isOnline, ONLINE_WINDOW, PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
-import { computers, type ComputerRow } from "./schema";
+import { computerDetails, computers, type ComputerDetailsRow, type ComputerRow } from "./schema";
 
 export async function getComputer(db: Database, computerId: string): Promise<ComputerRow | null> {
     const [row] = await db.select().from(computers).where(eq(computers.id, computerId));
+    return row ?? null;
+}
+
+export async function getComputerDetails(db: Database, computerId: string): Promise<ComputerDetailsRow | null> {
+    const [row] = await db.select().from(computerDetails).where(eq(computerDetails.computerId, computerId));
     return row ?? null;
 }
 
@@ -136,6 +141,15 @@ export async function updateInventory(
     }
 
     await tx.update(computers).set(updates).where(eq(computers.id, computerId));
+
+    if (data.details !== undefined) {
+        const values = { updatedAt: new Date(), data: data.details };
+        await tx.insert(computerDetails).values({ computerId, ...values }).onConflictDoUpdate({
+            target: computerDetails.computerId,
+            // Reported sections replace the stored ones, omitted sections stay.
+            set: { ...values, data: sql`${computerDetails.data} || excluded.data` },
+        });
+    }
 
     // Only re-evaluate dynamic group memberships when a field the rules read changed.
     if (ruleFieldsChanged) {

@@ -107,6 +107,20 @@ describe("protected routes", () => {
                 system_drive: "C:", system_drive_total_bytes: 512000000000, system_drive_free_bytes: 1000,
             },
             network: { mac: "00:00:5e:00:53:01", subnet: "10.0.0.0/24", gateway_mac: "00:00:5e:00:53:fe" },
+            details: {
+                device: { manufacturer: "Dell Inc.", model: "Latitude 7440", serial_number: "ABC1234", chassis: "laptop", bios_version: "1.18.0", bios_date: "2025-11-05" },
+                windows: { display_version: "25H2", build: "26200.7462", installed_at: 1760000000000, last_boot_at: 1780000000000, reboot_pending: false },
+                security: { secure_boot: true, tpm_version: "2.0" },
+                memory_modules: [{ slot: "DIMM A", size_bytes: 17179869184, type: "DDR5", speed_mts: 5200, manufacturer: "Samsung", part_number: "M425R2GA3BB0-CWM" }],
+                graphics: [{ name: "Intel(R) Iris(R) Xe Graphics", driver_version: "32.0.101.6078" }],
+                disks: [{ name: "Samsung SSD 990 PRO", media_type: "SSD", bus_type: "NVMe", size_bytes: 1000204886016, health: "healthy" }],
+                volumes: [{ drive: "C:", file_system: "NTFS", total_bytes: 512000000000, free_bytes: 1000, bitlocker: true }],
+                adapters: [
+                    { name: "Wi-Fi", description: "Intel(R) Wi-Fi 6E AX211", type: "wifi", mac: "00:00:5e:00:53:01", physical: true, connected: true, speed_bps: 1200000000, dhcp: true, addresses: ["10.0.0.5/24"], gateways: ["10.0.0.1"], dns_servers: ["10.0.0.1"] },
+                    { name: "Ethernet", type: "ethernet", physical: true, connected: false, dhcp: true },
+                ],
+                applications: [{ name: "7-Zip 25.01 (x64)", version: "25.01", publisher: "Igor Pavlov", installed_on: "2025-11-03", architecture: "x64", scope: "machine" }],
+            },
         };
         expect(await json(await device.call("PATCH", "/computer/hardware-sync", { body }))).toEqual({ status: 200, body: { status: "ok" } });
         expect(await json(await device.call("PATCH", "/computer/rustdesk-sync", { body: { name: "contract-pc" } })))

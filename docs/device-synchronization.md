@@ -35,4 +35,28 @@ Inventory includes the existing device fields and an optional `hardware` object:
 
 Counts and capacities are nonnegative integers (CPU counts, RAM and drive capacity must be positive). Free space may be zero and cannot exceed capacity. Malformed inventory returns HTTP 400. Omitting hardware preserves previously collected values. The detail page displays capacities in GiB and the inventory timestamp separately from the last check-in.
 
+## Detailed inventory
+
+Inventory also accepts an optional `details` object. Administrators see it in the **Inventory** and **Software**
+tabs of a computer and through `GET /api/admin/computers/{id}/details`. Other users can't, because it contains
+serial numbers and installed software. It is stored in `computer_details` (migration `0007_computer_details`).
+
+| Section | Content | Source in the client |
+| --- | --- | --- |
+| `device` | Manufacturer, model, serial number, chassis, BIOS | SMBIOS (`GetSystemFirmwareTable`) |
+| `memory_modules` | Slot, size, type, speed, part number | SMBIOS |
+| `windows` | Version, build, installation, last start, domain, pending restart | Registry, Windows APIs |
+| `security` | Secure Boot, TPM version | Registry, `Tbsi_GetDeviceInfo` |
+| `graphics` | Name, driver version, memory | SetupAPI, registry |
+| `disks` | Name, SSD or HDD, bus, size, health | WMI `MSFT_PhysicalDisk` |
+| `volumes` | Fixed drives, file system, free space, BitLocker | Windows APIs, WMI `Win32_EncryptableVolume` |
+| `adapters` | Physical and connected virtual adapters, addresses, gateways, DNS, speed | `GetAdaptersAddresses` |
+| `applications` | Name, version, publisher, installation date, scope | Uninstall registry keys |
+
+Every section is optional. A reported section replaces the stored one, an omitted section keeps it and an empty
+list clears it. The Hub ignores unknown fields. A Hub without this feature ignores `details`. The zod schema in
+`src/features/computers/contract.ts` defines the fields.
+
+Applications installed by one user are visible only while that user is signed in. Microsoft Store apps are not included.
+
 Validation: `pnpm test:sync`, `pnpm exec tsc --noEmit`, and `pnpm lint`.
