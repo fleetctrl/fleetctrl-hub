@@ -19,6 +19,7 @@ import {
     inviteUser,
     listDirectory,
     previewInvitation,
+    resetSignInSecurity,
     revokeInvitation,
     setupAdministrator,
 } from "./service";
@@ -38,6 +39,8 @@ export function usersAdminRoutes(deps: AppDeps) {
         .patch("/:id", validate("json", changeRoleSchema), async (c) =>
             c.json(await changeUser(deps.db, c.get("userId"), c.req.param("id"), c.req.valid("json").role)))
         .delete("/:id", async (c) => c.json(await changeUser(deps.db, c.get("userId"), c.req.param("id"), "remove")))
+        .delete("/:id/sign-in-security", async (c) =>
+            c.json(await resetSignInSecurity(deps.db, c.get("userId"), c.req.param("id"))))
         .post("/invitations", validate("json", inviteUserSchema), async (c) => {
             const result = await inviteUser(deps.db, c.get("userId"), c.req.valid("json"));
             const url = new URL("/sign-in/invite", deps.auth.siteUrl);

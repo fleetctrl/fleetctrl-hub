@@ -1,5 +1,7 @@
 import { hkdfSync } from "node:crypto";
+import { createOTP } from "@better-auth/utils/otp";
 import { APIError, createAuthEndpoint } from "better-auth/api";
+import { symmetricDecrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import { jwtVerify, SignJWT } from "jose";
@@ -17,6 +19,7 @@ function grantKey(auth: AuthConfig) {
 
 // Verify credentials inside Better Auth's rate-limited handler, without creating
 // a session or issuing a cookie. The grant only authorizes one request ID.
+// Accounts with two-factor authentication must also send a code from their authenticator app.
 export function enrollmentPlugin(auth: AuthConfig) {
     return {
         id: "enrollment-approval",
@@ -24,19 +27,35 @@ export function enrollmentPlugin(auth: AuthConfig) {
         endpoints: {
             verifyEnrollment: createAuthEndpoint(verifyPath, {
                 method: "POST",
-                body: z.object({ id: z.uuidv4(), email: z.email().toLowerCase(), password: z.string().min(1).max(128) }),
+                body: z.object({
+                    id: z.uuidv4(),
+                    email: z.email().toLowerCase(),
+                    password: z.string().min(1).max(128),
+                    code: z.string().max(16).optional(),
+                }),
             }, async (ctx) => {
                 ctx.setHeader("Cache-Control", "no-store");
                 if (ctx.headers?.get("Origin") !== new URL(auth.siteUrl).origin) {
                     throw new APIError("FORBIDDEN", { message: "Invalid origin." });
                 }
-                const { id, email, password } = ctx.body;
+                const { id, email, password, code } = ctx.body;
                 const entry = await ctx.context.internalAdapter.findUserByEmail(email, { includeAccounts: true });
                 const hash = entry?.accounts.find((account) => account.providerId === "credential")?.password;
                 if (!hash) await ctx.context.password.hash(password);
                 if (!entry || !hash || !await ctx.context.password.verify({ hash, password })
                     || !("role" in entry.user) || entry.user.role !== "administrator") {
                     throw new APIError("UNAUTHORIZED", { message: "Invalid administrator credentials." });
+                }
+                if ("twoFactorEnabled" in entry.user && entry.user.twoFactorEnabled) {
+                    if (!code) return ctx.json({ twoFactorRequired: true as const });
+                    const factor = await ctx.context.adapter.findOne<{ secret: string }>({
+                        model: "twoFactor",
+                        where: [{ field: "userId", value: entry.user.id }],
+                    });
+                    const secret = factor && await symmetricDecrypt({ key: ctx.context.secretConfig, data: factor.secret });
+                    if (!secret || !await createOTP(secret).verify(code)) {
+                        throw new APIError("UNAUTHORIZED", { message: "Invalid authentication code.", code: "INVALID_CODE" });
+                    }
                 }
                 const grant = await new SignJWT({ requestId: id })
                     .setProtectedHeader({ alg: "HS256" })

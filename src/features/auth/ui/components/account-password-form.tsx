@@ -50,17 +50,23 @@ export function AccountPasswordForm() {
     const onSubmit = async (data: PasswordFormValues) => {
         setIsLoading(true);
         try {
-            await authClient.changePassword({
+            const { error } = await authClient.changePassword({
                 currentPassword: data.currentPassword,
                 newPassword: data.newPassword,
             });
+            if (error?.code === "INVALID_PASSWORD") {
+                form.setError("currentPassword", { message: "Current password is incorrect" }, { shouldFocus: true });
+                return;
+            }
+            if (error) {
+                toast.error(error.message || "Failed to update password. Please try again.");
+                return;
+            }
             toast.success("Password updated successfully");
             form.reset();
         } catch (error) {
             console.error(error);
-            toast.error(
-                "Failed to update password. Check your current password.",
-            );
+            toast.error("Failed to update password. Please try again.");
         } finally {
             setIsLoading(false);
         }

@@ -11,8 +11,9 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { ApiError } from "@/lib/api/call";
 import { setupSchema } from "../../contract";
 import { setupAdministrator, useSetupStatus } from "../api";
-import { authClient } from "../auth-client";
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { authClient, passkeyErrorMessage, supportsPasskeys } from "../auth-client";
+import { TwoFactorForm } from "./two-factor-form";
+import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 
 const setupFormSchema = setupSchema.extend({ confirm: z.string() }).refine(
@@ -35,6 +36,7 @@ export function SignInForm() {
     const setup = useSetupStatus();
     const [error, setError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
+    const [step, setStep] = useState<"credentials" | "passkey" | "two-factor">("credentials");
     const settingUp = setup.data?.available;
 
     const form = useForm<AuthFormValues>({
@@ -48,6 +50,19 @@ export function SignInForm() {
         if (session?.user) router.replace("/");
     }, [session, router]);
 
+    // Before the session check: refreshing the session must not discard a half-typed code.
+    if (step === "two-factor") {
+        return (
+            <TwoFactorForm
+                onVerified={() => router.replace("/")}
+                onCancel={(message = "") => {
+                    form.resetField("password");
+                    setError(message);
+                    setStep("credentials");
+                }}
+            />
+        );
+    }
     if (isPending || session || setup.isPending) {
         return <Spinner aria-label="Checking access" className="mx-auto text-primary" />;
     }
@@ -79,7 +94,8 @@ export function SignInForm() {
         try {
             const result = await authClient.signIn.email({ email, password });
             if (!result.error) {
-                router.replace("/");
+                if ("twoFactorRedirect" in result.data) setStep("two-factor");
+                else router.replace("/");
                 return;
             }
             setError(result.error.message || "Invalid email or password");
@@ -94,6 +110,30 @@ export function SignInForm() {
         }
     };
 
+    const signInWithPasskey = async () => {
+        setError("");
+        setStep("passkey");
+        try {
+            const result = await authClient.signIn.passkey();
+            if (!result.error) {
+                router.replace("/");
+                return;
+            }
+            const code = "code" in result.error ? result.error.code : undefined;
+            setError(
+                code === "AUTH_CANCELLED"
+                    ? "Passkey sign-in was canceled. Try again or use your password."
+                    : code === "PASSKEY_NOT_FOUND"
+                      ? "This passkey is not registered with this Hub. Use your password instead."
+                      : passkeyErrorMessage(result.error) || "Unable to sign in with this passkey.",
+            );
+        } catch {
+            setError("Unable to sign in. Please try again.");
+        }
+        setStep("credentials");
+    };
+
+    const busy = isSubmitting || step === "passkey";
     const fields = [
         {
             name: "name",
@@ -167,7 +207,7 @@ export function SignInForm() {
                                                     }
                                                     autoComplete={autoComplete}
                                                     placeholder={placeholder}
-                                                    disabled={isSubmitting}
+                                                    disabled={busy}
                                                     {...field}
                                                 />
                                             </FormControl>
@@ -196,7 +236,7 @@ export function SignInForm() {
                     <Button
                         type="submit"
                         className="mt-1 h-10 w-full rounded-md font-semibold"
-                        disabled={isSubmitting}
+                        disabled={busy}
                     >
                         {isSubmitting ? (
                             <>
@@ -210,6 +250,18 @@ export function SignInForm() {
                             </>
                         )}
                     </Button>
+                    {!settingUp && supportsPasskeys() && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="h-10 w-full rounded-md font-semibold"
+                            disabled={busy}
+                            onClick={() => void signInWithPasskey()}
+                        >
+                            {step === "passkey" ? <Spinner /> : <KeyRound />}
+                            Sign in with a passkey
+                        </Button>
+                    )}
                 </form>
             </Form>
         </div>

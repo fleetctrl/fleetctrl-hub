@@ -78,7 +78,7 @@ Only administrators can add users or issue invitations.
 
 | Role | Access |
 | --- | --- |
-| User | View computers, inventory and connection status. Edit personal profile and password. |
+| User | View computers, inventory and connection status. Edit personal profile, password and sign-in security. |
 | Administrator | Full fleet management, enrollment approval, enrollment keys and user management. |
 
 Under **Management → Users**, choose **Create user** to set a name, email, password and role,
@@ -90,6 +90,27 @@ revoked from **Pending invitations**. To replace a lost link, revoke it and crea
 Administrators can change other users' roles and remove their accounts. Changing a role ends the
 user's sessions. Demotion or removal also revokes invitations they issued. An administrator cannot
 demote or remove their own account.
+
+### Two-factor authentication and passkeys
+
+Every user can protect their own account under **Account**.
+
+- **Two-factor authentication** asks for a code from an authenticator app after the password.
+  Save the ten backup codes shown during setup. Each one replaces a code once.
+- **Passkeys** sign in with a fingerprint, face, device PIN or security key. They replace both the
+  password and the code, so Hub accepts only passkeys that verify the user. The password keeps working.
+
+Passkeys need HTTPS (or `localhost`) and belong to the host name in `SITE_URL`. After changing
+that host name, users must sign in with their password and add new passkeys. Authenticator secrets
+are encrypted with `BETTER_AUTH_SECRET`. Changing it makes existing authenticators and backup codes unusable.
+
+If a user loses access, an administrator can choose **Reset sign-in security** on the Users page.
+This turns off two-factor authentication, removes passkeys and signs the user out. If the only
+administrator is locked out, run this against the Hub database and sign in with the password:
+
+```sql
+UPDATE "user" SET two_factor_enabled = false WHERE email = 'admin@example.com';
+```
 
 When upgrading, migration `0002_user_roles` keeps existing `admin` and `administrator` roles as
 administrators. If there are none, the oldest account becomes the administrator. All remaining

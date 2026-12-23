@@ -1,6 +1,6 @@
 "use server";
 
-import { AccountPasswordForm, AccountProfileForm } from "@/features/auth/ui";
+import { AccountPasskeys, AccountPasswordForm, AccountProfileForm, AccountTwoFactor } from "@/features/auth/ui";
 import PageWrapper from "@/components/page-wrapper";
 import {
   Breadcrumb,
@@ -26,6 +26,8 @@ export default async function Account() {
         <div className="w-full space-y-6 px-4 pb-10">
           <AccountProfileForm />
           <AccountPasswordForm />
+          <AccountTwoFactor />
+          <AccountPasskeys />
         </div>
       </div>
     </PageWrapper>

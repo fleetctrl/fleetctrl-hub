@@ -43,6 +43,13 @@
       "when": 1798044667539,
       "tag": "0005_device_events",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798053131677,
+      "tag": "0006_two_factor_passkeys",
+      "breakpoints": true
     }
   ]
 }

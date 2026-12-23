@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Link2, MailPlus, MoreHorizontal, Shield, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, KeyRound, Link2, MailPlus, MoreHorizontal, Shield, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeading } from "@/components/page-heading";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,7 @@ const roleNames = { user: "User", administrator: "Administrator" };
 type Member = Directory["users"][number];
 type Action =
   | { kind: "create" | "invite" }
-  | { kind: "role" | "remove"; member: Member }
+  | { kind: "role" | "remove" | "security"; member: Member }
   | { kind: "revoke"; member: Directory["invitations"][number] };
 
 function RoleBadge({ role }: { role: Role }) {
@@ -79,6 +79,7 @@ export function UsersPage() {
                 <TableRow>
                   <TableHead className="pl-4">Account</TableHead>
                   <TableHead>Role</TableHead>
+                  <TableHead className="hidden sm:table-cell">Sign-in security</TableHead>
                   <TableHead className="hidden sm:table-cell">Joined</TableHead>
                   <TableHead className="w-12">
                     <span className="sr-only">Actions</span>
@@ -106,6 +107,12 @@ export function UsersPage() {
                       <RoleBadge role={member.role} />
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground sm:table-cell">
+                      {[
+                        member.twoFactorEnabled && "Two-factor",
+                        member.passkeys > 0 && `${member.passkeys} ${member.passkeys === 1 ? "passkey" : "passkeys"}`,
+                      ].filter(Boolean).join(", ") || "Password only"}
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground sm:table-cell">
                       {new Date(member.createdAt).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
@@ -121,6 +128,12 @@ export function UsersPage() {
                               <Shield />
                               Change role
                             </DropdownMenuItem>
+                            {(member.twoFactorEnabled || member.passkeys > 0) && (
+                              <DropdownMenuItem onSelect={() => setAction({ kind: "security", member })}>
+                                <KeyRound />
+                                Reset sign-in security
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               variant="destructive"
@@ -178,6 +191,7 @@ const titles = {
   create: "Create user",
   role: "Change role",
   remove: "Remove user",
+  security: "Reset sign-in security",
   revoke: "Revoke invitation",
 };
 const descriptions = {
@@ -185,6 +199,8 @@ const descriptions = {
   create: "Set a password for the new account and share it securely.",
   role: "Changing the role signs this user out. Downgrading an administrator revokes their pending invitations.",
   remove: "This permanently deletes the account, ends its sessions and revokes its pending invitations.",
+  security:
+    "This turns off two-factor authentication, removes all passkeys and signs this user out. They can then sign in with their password alone.",
   revoke: "The recipient will no longer be able to use this invitation link.",
 };
 
@@ -195,7 +211,7 @@ function UserDialog({ action, close }: { action: Action; close: () => void }) {
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
-  const destructive = action.kind === "revoke" || action.kind === "remove";
+  const destructive = action.kind === "revoke" || action.kind === "remove" || action.kind === "security";
 
   async function submit(data: FormData) {
     if (pending) return;
@@ -223,6 +239,10 @@ function UserDialog({ action, close }: { action: Action; close: () => void }) {
         case "remove":
           await actions.remove(action.member.id);
           toast.success("User removed");
+          break;
+        case "security":
+          await actions.resetSecurity(action.member.id);
+          toast.success("Sign-in security reset");
           break;
         case "revoke":
           await actions.revoke(action.member.id);
