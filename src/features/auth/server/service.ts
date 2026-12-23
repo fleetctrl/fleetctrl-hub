@@ -6,7 +6,7 @@ import type { Database } from "@/server/db/client";
 import { uuidv7 } from "@/server/db/id";
 import { DomainError, NotFoundError } from "@/server/http/errors";
 import { hashToken } from "@/server/security/jwt";
-import type { acceptInvitationSchema, createUserSchema, inviteUserSchema, Role } from "../contract";
+import type { acceptInvitationSchema, createUserSchema, inviteUserSchema, Role, setupSchema } from "../contract";
 import { account, invitations, session, user } from "./schema";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
@@ -15,9 +15,9 @@ export async function hasUsers(db: Database) {
     return (await db.select({ id: user.id }).from(user).limit(1)).length > 0;
 }
 
-// Serialize infrequent account changes across replicas, including first registration.
+// Serialize infrequent account changes across replicas, including initial setup.
 // Re-check the caller after taking the lock so two admins cannot remove each other.
-export async function lockDirectory(tx: Database, actorId?: string) {
+async function lockDirectory(tx: Database, actorId?: string) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fleetctrl:user-directory'))`);
     if (actorId) {
         const [actor] = await tx.select({ role: user.role }).from(user).where(eq(user.id, actorId));
@@ -55,6 +55,14 @@ async function insertCredential(tx: Database, data: { name: string; email: strin
         id: uuidv7(), userId: id, accountId: id, providerId: "credential", password: passwordHash,
     });
     return { id };
+}
+
+export async function setupAdministrator(db: Database, input: z.infer<typeof setupSchema>) {
+    return db.transaction(async (tx) => {
+        await lockDirectory(tx);
+        if (await hasUsers(tx)) throw new DomainError("This Hub is already set up. Sign in to continue.", 409);
+        return insertCredential(tx, { ...input, role: "administrator" }, await hashPassword(input.password));
+    });
 }
 
 export async function createUser(db: Database, actorId: string, input: z.infer<typeof createUserSchema>) {

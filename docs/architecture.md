@@ -7,7 +7,7 @@ This lets Hono stream uploads, downloads and server-sent events directly.
 | Public path | Handler |
 | --- | --- |
 | `/api/admin/*` | Hono dashboard routes with a Better Auth session and role check |
-| `/api/access/*` | First-account availability, invitation redemption and scoped enrollment approval |
+| `/api/access/*` | First administrator setup, invitation redemption and scoped enrollment approval |
 | Other `/api/*` | Hono device routes, including public health and enrollment |
 | `/auth/*` | Better Auth with the original path |
 | Remaining paths | Next.js dashboard and static assets |
@@ -17,9 +17,13 @@ See the [development guide](../README.md#running-development) and [deployment gu
 
 ## Dashboard authorization
 
-The auth feature owns account provisioning, invitations and role changes. The first signup runs
-inside a transaction holding a PostgreSQL advisory lock. Later accounts come from administrators
-or invitation redemption. A user can read computer data and manage their own Better Auth profile.
+The auth feature owns account provisioning, invitations and role changes. The dashboard checks
+`GET /api/access/setup` before showing the sign-in form. On an empty Hub, `POST /api/access/setup`
+checks that no user exists and creates the first administrator under a PostgreSQL advisory lock.
+The browser then signs in through Better Auth. Public signup is disabled. Later accounts come from
+administrators or invitation redemption.
+
+A user can read computer data and manage their own Better Auth profile.
 All other dashboard API operations require an administrator. The UI mirrors this policy.
 
 Invitation links carry a random token in a URL fragment. The browser sends the token in a POST

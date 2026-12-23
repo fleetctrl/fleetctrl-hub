@@ -20,6 +20,7 @@ build and start command fields empty because they override `railpack.json`.
 | Railway | Railway [documents](https://docs.railway.com/reference/config-as-code) that it always builds with a `Dockerfile` if it finds one. The log then says `Using detected Dockerfile!`. That image runs the same application with the same variables. |
 
 - Route HTTP traffic to the application port. It listens on `PORT`, 3000 by default.
+- Restrict access until you [create the first administrator](../README.md#dashboard-access).
 - Set the health check path to `/api/health`.
 - Forward the whole origin without stripping `/api`. Allow large uploads, long timeouts and unbuffered
   event streams as described in the [deployment guide](../docker/README.md#https).
@@ -40,7 +41,6 @@ into the platform's environment settings and fill it in.
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Storage credentials |
 | `S3_BUCKET` | Optional, `fleetctrl-files` by default. Created on startup if missing. |
 | `S3_REGION` | Optional, `us-east-1` by default |
-| `ALLOW_REGISTRATION` | Optional. Set to `false` after [creating the first administrator](../README.md#dashboard-access). |
 | `TRUST_PROXY` | Optional. Set to `true` only if the platform's proxy is the sole entry point and overwrites `X-Forwarded-For`. |
 
 When moving an existing installation keep its `API_URL`, `JWT_SECRET`, database and bucket.

@@ -4,7 +4,7 @@ import { session, user } from "@/features/auth/server/schema";
 import { computers } from "@/features/computers/server";
 import { enrollmentRequests, enrollmentTokens, refreshTokens } from "@/features/device-auth/server/schema";
 import { TestDevice } from "@/server/testing/device";
-import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
 let server: TestServer;
 let device: TestDevice;
@@ -14,7 +14,7 @@ const startPath = "/enroll/requests";
 beforeEach(async () => {
     server = await createTestServer();
     device = await TestDevice.create(server.app, TEST_API_URL);
-    cookie = await signUpAdmin(server);
+    cookie = await setupAdmin(server);
 });
 
 afterEach(async () => {

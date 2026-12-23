@@ -12,7 +12,6 @@ const envSchema = z.object({
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
     BETTER_AUTH_SECRET: z.string().min(1),
     SITE_URL: trimmedUrl,
-    ALLOW_REGISTRATION: z.string().optional(),
     S3_ENDPOINT: z.url(),
     S3_REGION: z.string().default("us-east-1"),
     S3_BUCKET: z.string().default("fleetctrl-files"),

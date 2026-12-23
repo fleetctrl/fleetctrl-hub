@@ -8,6 +8,7 @@ import {
     createUserSchema,
     invitationTokenSchema,
     inviteUserSchema,
+    setupSchema,
 } from "../contract";
 import type { SessionEnv } from "./require-session";
 import {
@@ -19,6 +20,7 @@ import {
     listDirectory,
     previewInvitation,
     revokeInvitation,
+    setupAdministrator,
 } from "./service";
 
 export function usersAdminRoutes(deps: AppDeps) {
@@ -54,7 +56,13 @@ export function accessPublicRoutes(deps: AppDeps) {
             c.header("Cache-Control", "no-store");
             await next();
         })
-        .get("/setup", async (c) => c.json({ available: deps.auth.allowRegistration && !(await hasUsers(deps.db)) }))
+        .get("/setup", async (c) => c.json({ available: !(await hasUsers(deps.db)) }))
+        .post("/setup", validate("json", setupSchema), async (c) => {
+            if (c.req.header("Origin") !== new URL(deps.auth.siteUrl).origin) {
+                throw new DomainError("Invalid origin.", 403);
+            }
+            return c.json(await setupAdministrator(deps.db, c.req.valid("json")), 201);
+        })
         .post("/preview", validate("json", invitationTokenSchema), async (c) =>
             c.json(await previewInvitation(deps.db, c.req.valid("json").token)))
         .post("/accept", validate("json", acceptInvitationSchema), async (c) =>

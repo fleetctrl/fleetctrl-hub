@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { computers } from "@/features/computers/server";
 import { TestDevice } from "@/server/testing/device";
-import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
 
 // What a device sees when the server, not the device, is at fault.
 
@@ -11,7 +11,7 @@ let device: TestDevice;
 
 beforeEach(async () => {
     server = await createTestServer();
-    cookie = await signUpAdmin(server);
+    cookie = await setupAdmin(server);
     const token = (await adminRequest(server, cookie, "POST", "/enrollment-tokens", { name: "t", remainingUses: -1 })).body.token;
     device = await TestDevice.create({ request: async (path, init) => server.app.request(path, init) }, TEST_API_URL);
     expect((await device.enroll(token, "pc")).status).toBe(201);

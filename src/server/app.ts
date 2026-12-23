@@ -5,7 +5,6 @@ import { appsAdminRoutes, appsDeviceRoutes } from "@/features/apps/server";
 import {
     accessPublicRoutes,
     createAuth,
-    registerFirstAccount,
     requireDashboardAccess,
     requireEnrollmentGrant,
     requireSession,
@@ -111,7 +110,6 @@ export function createServer(deps: AppDeps) {
     approvals.use("/:id", requireEnrollmentGrant(deps));
     approvals.route("/", enrollmentRequestsAdminRoutes(deps));
     app.route("/access/enrollment-requests", approvals);
-    app.post("/auth/sign-up/email", (c) => registerFirstAccount(deps, c.req.raw));
     app.all("/auth/*", (c) => auth.handler(c.req.raw));
     app.all("/admin/*", (c) => admin.fetch(c.req.raw, c.env));
     app.all("/admin", (c) => admin.fetch(c.req.raw, c.env));

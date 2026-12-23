@@ -8,7 +8,7 @@ export const TEST_API_URL = "https://fleet.test/api";
 export const TEST_SITE_URL = "https://fleet.test";
 
 /** The whole API in-process: PGlite, an in-memory bucket and PGlite LISTEN/NOTIFY. */
-export async function createTestServer(options: { allowRegistration?: boolean } = {}) {
+export async function createTestServer() {
     const database = await createTestDatabase();
     const storage = createMemoryStorage();
     const pubsub = createPglitePubSub(database.pglite);
@@ -24,7 +24,6 @@ export async function createTestServer(options: { allowRegistration?: boolean } 
             secret: "test-better-auth-secret-0123456789",
             siteUrl: TEST_SITE_URL,
             trustedOrigins: [TEST_SITE_URL],
-            allowRegistration: options.allowRegistration ?? true,
         },
     });
     return {
@@ -44,14 +43,18 @@ export async function createTestServer(options: { allowRegistration?: boolean } 
 
 export type TestServer = Awaited<ReturnType<typeof createTestServer>>;
 
-/** Signs up an admin through Better Auth and returns the session cookie header. */
-export async function signUpAdmin(server: TestServer, email = "admin@fleet.test") {
-    const response = await server.app.request("/auth/sign-up/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Origin: TEST_SITE_URL },
-        body: JSON.stringify({ email, password: "correct-horse-battery", name: "Admin" }),
+/** Sets up the first administrator, signs in and returns the session cookie header. */
+export async function setupAdmin(server: TestServer, email = "admin@fleet.test") {
+    const credentials = { email, password: "correct-horse-battery" };
+    const headers = { "Content-Type": "application/json", Origin: TEST_SITE_URL };
+    const setup = await server.app.request("/access/setup", {
+        method: "POST", headers, body: JSON.stringify({ ...credentials, name: "Admin" }),
     });
-    if (!response.ok) throw new Error(`sign-up failed: ${response.status} ${await response.text()}`);
+    if (!setup.ok) throw new Error(`setup failed: ${setup.status} ${await setup.text()}`);
+    const response = await server.app.request("/auth/sign-in/email", {
+        method: "POST", headers, body: JSON.stringify(credentials),
+    });
+    if (!response.ok) throw new Error(`sign-in failed: ${response.status} ${await response.text()}`);
     const cookies = response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]);
     return cookies.join("; ");
 }

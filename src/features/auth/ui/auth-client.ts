@@ -10,5 +10,3 @@ export const authClient = createAuthClient({
 export function useIsAdministrator() {
     return authClient.useSession().data?.user.role === "administrator";
 }
-
-export const { signIn, signUp, signOut, useSession } = authClient;

@@ -1,4 +1,4 @@
-import { adminRequest, createTestServer, signUpAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
+import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, type TestServer } from "@/server/testing/server";
 
 /**
  * Where the device contract suite runs.
@@ -31,7 +31,7 @@ export async function createContractTarget(): Promise<ContractTarget> {
     }
 
     const server = await createTestServer();
-    const cookie = await signUpAdmin(server);
+    const cookie = await setupAdmin(server);
     const request = (method: string, path: string, body?: unknown) => adminRequest(server, cookie, method, path, body);
     return {
         fetcher: { request: async (path, init) => server.app.request(path, init) },
