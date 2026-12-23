@@ -70,7 +70,11 @@ export function UsersPage() {
           </Button>
         </div>
       )}
-      {!data && !error && <Spinner aria-label="Loading users" />}
+      {!data && !error && (
+        <div className="animate-appear">
+          <Spinner aria-label="Loading users" />
+        </div>
+      )}
       {data && (
         <>
           <div className="min-w-0 overflow-hidden rounded-xl border">

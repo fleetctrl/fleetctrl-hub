@@ -21,7 +21,7 @@ import { SiteHeader } from "@/components/site-header";
 import { PinButton } from "./pinned-computers";
 import { ComputerInspector, useInspectorTab } from "./computer-inspector";
 import { useIsAdministrator } from "@/features/auth/ui";
-import { useApps } from "@/features/apps/ui";
+import { useApps, useComputerAssignments } from "@/features/apps/ui";
 import { useActiveClientUpdate } from "@/features/client-updates/ui";
 import {
   isOnline,
@@ -29,12 +29,14 @@ import {
   matchesComputer,
   useComputers,
   useComputer,
+  useComputerDetails,
   usePushedPresence,
   DeleteComputerDialog,
   type ComputerListItem,
 } from "@/features/computers/ui";
 import { EnrollmentDialog } from "./enrollment-dialog";
 import { useEnrollmentTokens } from "@/features/device-auth/ui";
+import { useTasksLoaded } from "@/features/tasks/ui";
 import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -386,7 +388,7 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
             </div>
           )}
           {selected ? (
-            <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
+            <div className="flex min-h-0 flex-1 flex-col px-5 lg:px-7">
               <Device id={selected} tab={tab} />
             </div>
           ) : (
@@ -493,8 +495,48 @@ function ComputerList({
 }
 
 function Device({ id, tab }: { id: string; tab: ReturnType<typeof useInspectorTab> }) {
+  const admin = useIsAdministrator();
+  // Keep the previous computer until the next one is loaded, so switching doesn't flash placeholders.
+  const [shown, setShown] = useState(id);
+  const computer = useComputer(shown);
+  const stale = shown !== id;
+  const Preload = admin ? PreloadForAdministrator : PreloadComputer;
+  return (
+    <>
+      {stale && <Preload key={id} id={id} onLoaded={setShown} />}
+      {/* Inert, because its actions would apply to the previous computer. */}
+      <div
+        inert={stale}
+        aria-busy={stale}
+        className={cn("flex min-h-0 flex-1 flex-col", stale && "opacity-60 transition-opacity delay-300")}
+      >
+        <ComputerInspector key={shown} computer={computer} tab={tab} />
+      </div>
+    </>
+  );
+}
+
+type PreloadProps = { id: string; onLoaded: (id: string) => void };
+
+function PreloadComputer({ id, onLoaded }: PreloadProps) {
+  const loaded = useComputer(id) !== undefined;
+  useEffect(() => {
+    if (loaded) onLoaded(id);
+  }, [loaded, id, onLoaded]);
+  return null;
+}
+
+/** Also loads what only administrators see in the inspector. A failed request counts as loaded. */
+function PreloadForAdministrator({ id, onLoaded }: PreloadProps) {
   const computer = useComputer(id);
-  return <ComputerInspector computer={computer} tab={tab} />;
+  const details = useComputerDetails(id);
+  const assignments = useComputerAssignments(id);
+  const tasksLoaded = useTasksLoaded(id);
+  const loaded = computer !== undefined && !details.isPending && !assignments.isPending && tasksLoaded;
+  useEffect(() => {
+    if (loaded) onLoaded(id);
+  }, [loaded, id, onLoaded]);
+  return null;
 }
 
 function FleetSummary({ now }: { now: number }) {

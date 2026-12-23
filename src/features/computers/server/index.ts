@@ -15,4 +15,4 @@ export {
     updateComputerIdentity,
 } from "./service";
 export { computersDeviceRoutes } from "./device.routes";
-export { computersAdminRoutes, type ComputersAdminRoutes } from "./admin.routes";
+export { computersAdminRoutes, softwareAdminRoutes, type ComputersAdminRoutes } from "./admin.routes";

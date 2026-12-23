@@ -50,6 +50,13 @@
       "when": 1798053131677,
       "tag": "0006_two_factor_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798058378630,
+      "tag": "0007_computer_details",
+      "breakpoints": true
     }
   ]
 }

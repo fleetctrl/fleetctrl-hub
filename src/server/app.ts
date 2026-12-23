@@ -16,7 +16,7 @@ import {
     clientUpdatesDeviceRoutes,
     clientUpdatesPublicRoutes,
 } from "@/features/client-updates/server";
-import { computersAdminRoutes, computersDeviceRoutes } from "@/features/computers/server";
+import { computersAdminRoutes, computersDeviceRoutes, softwareAdminRoutes } from "@/features/computers/server";
 import {
     deviceAuthDeviceRoutes,
     deviceAuthJobs,
@@ -78,6 +78,7 @@ function createAdminApp(deps: AppDeps, auth: ReturnType<typeof createAuth>) {
     admin.use("*", requireSession(auth), requireDashboardAccess);
     admin.route("/users", usersAdminRoutes(deps));
     admin.route("/computers", computersAdminRoutes(deps));
+    admin.route("/software", softwareAdminRoutes(deps));
     admin.route("/enrollment-requests", enrollmentRequestsAdminRoutes(deps));
     admin.route("/enrollment-tokens", enrollmentTokensAdminRoutes(deps));
     admin.route("/groups", groupsAdminRoutes(deps));

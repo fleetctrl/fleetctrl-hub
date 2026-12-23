@@ -51,7 +51,7 @@ test("setup closes after the first account and only an administrator can manage 
     expect((await post("/auth/update-user", { name: "My profile" }, cookie)).status).toBe(200);
     for (const [method, path] of [
         ["GET", "/users"], ["POST", "/users"], ["POST", "/users/invitations"], ["PATCH", "/users/" + id],
-        ["DELETE", "/computers/example"], ["GET", "/enrollment-tokens/all"], ["GET", "/groups/static"],
+        ["DELETE", "/computers/example"], ["GET", "/computers/example/details"], ["GET", "/software"], ["GET", "/software/installations?key=git"], ["GET", "/enrollment-tokens/all"], ["GET", "/groups/static"],
         ["GET", "/apps/all"], ["GET", "/client-updates/active"], ["POST", "/files"], ["POST", "/tasks"],
         ["DELETE", "/tasks/power/id"], ["POST", "/tasks/power"], ["GET", "/tasks/power/pc"], ["POST", "/tasks/wake"], ["GET", "/tasks/wake/pc"], ["POST", "/tasks/sync"], ["GET", "/tasks/sync/pc"],
     ]) {

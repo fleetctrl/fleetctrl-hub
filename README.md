@@ -78,7 +78,7 @@ Only administrators can add users or issue invitations.
 
 | Role | Access |
 | --- | --- |
-| User | View computers, inventory and connection status. Edit personal profile, password and sign-in security. |
+| User | View computers, basic inventory and connection status. Edit personal profile, password and sign-in security. |
 | Administrator | Full fleet management, enrollment approval, enrollment keys and user management. |
 
 Under **Management → Users**, choose **Create user** to set a name, email, password and role,

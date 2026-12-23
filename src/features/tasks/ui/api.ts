@@ -28,6 +28,7 @@ export function useWakeRequest(computerId: string) {
     });
     return {
         request: query.data,
+        isPending: query.isPending,
         isError: query.isError,
         busy: query.isPending || mutation.isPending || query.data?.status === "PENDING",
         submit: mutation.mutateAsync,
@@ -54,6 +55,7 @@ export function useSyncTask(computerId: string) {
     }, [active, cache]);
     return {
         task: query.data,
+        isPending: query.isPending,
         isError: query.isError,
         busy: query.isPending || mutation.isPending || query.data?.status === "PENDING",
         submit: mutation.mutateAsync,
@@ -79,9 +81,18 @@ export function usePowerTask(computerId: string) {
     });
     return {
         task: query.data,
+        isPending: query.isPending,
         isError: query.isError,
         busy: query.isPending || mutation.isPending || isActiveTask(query.data?.status),
         sending: mutation.isPending,
         submit: mutation.mutateAsync,
     };
+}
+
+/** Loads the status shown by `PowerActions` and reports when it is available. */
+export function useTasksLoaded(computerId: string) {
+    const power = usePowerTask(computerId);
+    const wake = useWakeRequest(computerId);
+    const sync = useSyncTask(computerId);
+    return !power.isPending && !wake.isPending && !sync.isPending;
 }

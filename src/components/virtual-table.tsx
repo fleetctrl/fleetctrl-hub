@@ -332,7 +332,7 @@ export function VirtualTable<TData>({
           )}
           style={{ height }}
         >
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex animate-appear items-center gap-2 text-sm text-muted-foreground">
             <Spinner />
             Loading rows…
           </div>

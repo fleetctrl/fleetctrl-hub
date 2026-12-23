@@ -68,6 +68,58 @@ describe("admin API", () => {
         }
     });
 
+    test("computer details keep omitted sections and replace reported ones", async () => {
+        const path = `/computers/${device.deviceId}/details`;
+        const report = async (details: unknown) =>
+            (await device.call("PATCH", "/computer/hardware-sync", { body: { details } })).status;
+        expect((await admin("GET", path)).body).toBeNull();
+        const git = { name: "Git", version: "2.50", scope: "machine" };
+        const zoom = { name: "Zoom", scope: "user" };
+        const security = { secure_boot: true, tpm_version: "2.0" };
+        expect(await report({ security, applications: [git, zoom] })).toBe(200);
+        expect(await report({ applications: [git], future_section: [1] })).toBe(200);
+        expect((await device.call("PATCH", "/computer/hardware-sync", { body: {} })).status).toBe(200);
+        expect((await admin("GET", path)).body).toEqual({ updatedAt: expect.any(Number), security, applications: [git] });
+        expect(await report({ applications: [] })).toBe(200);
+        expect(await report({ applications: [{ version: "1" }] })).toBe(400);
+        expect((await admin("GET", path)).body).toMatchObject({ security, applications: [] });
+        expect((await admin("GET", `/computers/${device.deviceId}`)).body).not.toHaveProperty("applications");
+    });
+
+    test("fleet software groups versions and lists who has them", async () => {
+        const report = (applications: unknown) =>
+            device.call("PATCH", "/computer/hardware-sync", { body: { login_user: "jane", details: { applications } } });
+        const machine = { scope: "machine" };
+        await report([
+            { ...machine, name: "7-Zip 24.09 (x64)", version: "24.09", publisher: "Igor Pavlov", installed_on: "2025-11-03" },
+            { ...machine, name: "7-Zip 25.01 (x64)", version: "25.01" },
+            { ...machine, name: "7-zip 25.01 (x64)", version: "25.01" },
+            { ...machine, name: "Microsoft .NET Runtime - 8.0.11 (x64)", version: "64.44.23253" },
+            { ...machine, name: "Microsoft Visual C++ 2015-2022 (x64) - 14.38.33135", version: "14.38.33135" },
+            { ...machine, name: "Tool (1.2.3)" },
+            { ...machine, name: "1.2.3" },
+        ]);
+        const { status, body } = await admin("GET", "/software");
+        expect(status).toBe(200);
+        expect(body.map((item: { name: string }) => item.name)).toEqual([
+            "1.2.3", "7-Zip (x64)", "Microsoft .NET Runtime (x64)", "Microsoft Visual C++ 2015-2022 (x64)", "Tool",
+        ]);
+        // One computer with two versions counts once.
+        expect(body[1]).toEqual({
+            key: "7-zip (x64)", name: "7-Zip (x64)", publisher: "Igor Pavlov", computers: 1,
+            versions: [{ version: "25.01", computers: 1 }, { version: "24.09", computers: 1 }],
+        });
+        expect(body[4]).toEqual({ key: "tool", name: "Tool", computers: 1, versions: [{ computers: 1 }] });
+        const installations = await admin("GET", `/software/installations?key=${encodeURIComponent("7-zip (x64)")}`);
+        expect(installations.body).toHaveLength(3);
+        expect(installations.body[2]).toEqual({
+            computerId: device.deviceId, computerName: "flow-pc", loginUser: "jane",
+            version: "24.09", installedOn: "2025-11-03", scope: "machine",
+        });
+        expect((await admin("GET", "/software/installations?key=missing")).body).toEqual([]);
+        expect((await admin("GET", "/software/installations")).status).toBe(400);
+    });
+
     test("domain errors keep their message", async () => {
         await admin("POST", "/groups/static", { displayName: "dup" });
         expect(await admin("POST", "/groups/static", { displayName: "dup" })).toEqual(expect.objectContaining({
