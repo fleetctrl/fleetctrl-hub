@@ -2,8 +2,8 @@
 
 Open **Fleet**, select an offline computer and choose **Wake**. Only administrators see this control.
 The Hub asks up to three online PCs on the same local network to broadcast a Wake-on-LAN packet, so the
-Hub itself can run anywhere. Clients check for requests every 30 seconds.
-A PC that was just turned off counts as offline after 75 seconds.
+Hub itself can run anywhere. Clients with an open [event stream](device-events.md) send it right away, others within 30 seconds.
+A PC that was just turned off counts as offline after about 10 seconds, or 75 seconds without an event stream.
 
 Wake-on-LAN has no reply. **PC came online** means that the computer checked in after the request.
 If that doesn't happen within five minutes, the Hub reports a failure and you can try again.

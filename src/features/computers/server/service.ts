@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, gt, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Database } from "@/server/db/client";
 import type { EventEmitter } from "@/server/events";
 import { paginate } from "@/server/pagination";
-import { ONLINE_WINDOW, PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
+import { isOnline, ONLINE_WINDOW, PRESENCE_CHANNEL, type Inventory, type PresenceUpdate } from "../contract";
 import { computers, type ComputerRow } from "./schema";
 
 export async function getComputer(db: Database, computerId: string): Promise<ComputerRow | null> {
@@ -25,21 +25,55 @@ export async function updateComputerIdentity(tx: Database, computerId: string, v
     await tx.update(computers).set(values).where(eq(computers.id, computerId));
 }
 
+/** Current presence of a computer row. */
+export function isComputerOnline(computer: ComputerRow) {
+    return isOnline({
+        lastConnection: computer.lastConnection?.getTime(),
+        disconnectedAt: computer.disconnectedAt?.getTime(),
+    }, Date.now());
+}
+
+/** Postgres delivers notifications on commit only, so a rolled-back write never broadcasts. */
+async function notifyPresence(tx: Database, update: PresenceUpdate) {
+    await tx.execute(sql`select pg_notify(${PRESENCE_CHANNEL}, ${JSON.stringify(update)})`);
+}
+
 /**
- * The only writer of `last_connection`. Notifies `computer_presence` in the same transaction;
- * Postgres delivers notifications on commit only, so a rolled-back write never broadcasts.
+ * The only writer of `last_connection`. Notifies `computer_presence` in the same transaction.
+ * An event stream passes its `connectionId` when it opens.
  */
-export async function recordPresence(tx: Database, computerId: string): Promise<Date> {
+export async function recordPresence(tx: Database, computerId: string, connectionId?: string): Promise<Date> {
     const now = new Date();
     const [row] = await tx
         .update(computers)
-        .set({ lastConnection: now })
+        .set({ lastConnection: now, connectionId })
         .where(eq(computers.id, computerId))
-        .returning({ lastConnection: computers.lastConnection });
+        .returning({ id: computers.id });
     if (!row) throw new Error("Computer not found");
-    const update: PresenceUpdate = { id: computerId, lastConnection: now.getTime() };
-    await tx.execute(sql`select pg_notify(${PRESENCE_CHANNEL}, ${JSON.stringify(update)})`);
+    await notifyPresence(tx, { id: computerId, lastConnection: now.getTime() });
     return now;
+}
+
+/**
+ * Marks a computer offline after its event stream ended at `endedAt`, unless it has opened a newer
+ * stream or checked in since then.
+ */
+export async function recordDisconnect(tx: Database, computerId: string, connectionId: string, endedAt: Date) {
+    const [row] = await tx
+        .update(computers)
+        .set({ disconnectedAt: new Date() })
+        .where(and(
+            eq(computers.id, computerId),
+            eq(computers.connectionId, connectionId),
+            lte(computers.lastConnection, endedAt),
+        ))
+        .returning({ lastConnection: computers.lastConnection, disconnectedAt: computers.disconnectedAt });
+    if (!row?.lastConnection || !row.disconnectedAt) return;
+    await notifyPresence(tx, {
+        id: computerId,
+        lastConnection: row.lastConnection.getTime(),
+        disconnectedAt: row.disconnectedAt.getTime(),
+    });
 }
 
 type RuleField = "name" | "ip" | "os" | "osVersion" | "loginUser" | "clientVersion" | "intuneId";
@@ -127,6 +161,7 @@ export async function findNetworkPeers(
             ne(computers.id, id),
             eq(computers.subnet, subnet),
             gt(computers.lastConnection, new Date(Date.now() - ONLINE_WINDOW)),
+            or(isNull(computers.disconnectedAt), lt(computers.disconnectedAt, computers.lastConnection)),
             sameGateway && or(sameGateway, isNull(computers.gatewayMac)),
         ))
         .orderBy(sql`${computers.gatewayMac} is null`, desc(computers.lastInventoryAt), asc(computers.id))

@@ -2,10 +2,12 @@ import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
 import { readDeviceJson } from "@/server/http/device-json";
 import type { DeviceEnv } from "@/server/security/require-device";
+import { deviceEventStream } from "./events";
 import { getPendingTasks, updateTaskStatus } from "./service";
 
 export function tasksDeviceRoutes(deps: AppDeps) {
     return new Hono<DeviceEnv>()
+        .get("/events", (c) => deviceEventStream(c, deps, c.var.computerId))
         .get("/tasks", async (c) => {
             const tasks = await getPendingTasks(deps.db, c.var.computerId);
             return c.json({ tasks });

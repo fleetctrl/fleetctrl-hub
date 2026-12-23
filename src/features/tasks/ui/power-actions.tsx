@@ -1,6 +1,6 @@
 "use client";
 
-import { Power, RotateCw, Zap } from "lucide-react";
+import { Power, RefreshCw, RotateCw, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -16,7 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/call";
 import { POWER_TASKS } from "../contract";
-import { usePowerTask, useWakeRequest, type PowerAction } from "./api";
+import { usePowerTask, useSyncTask, useWakeRequest, type PowerAction } from "./api";
 
 const actions = {
   RESTART: { label: "Restart", Icon: RotateCw },
@@ -29,7 +29,9 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
   const { task, isError, busy, sending, submit } = usePowerTask(computerId);
   const wake = useWakeRequest(computerId);
   const disabled = !isOnline || busy || isError;
-  const showWake = !!wake.request && (!task || wake.request.createdAt > task.createdAt);
+  const sync = useSyncTask(computerId);
+  // One status line for the newest request of any kind.
+  const newest = Math.max(task?.createdAt ?? 0, wake.request?.createdAt ?? 0, sync.task?.createdAt ?? 0);
 
   async function request(action: PowerAction) {
     try {
@@ -40,10 +42,10 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
     }
   }
 
-  async function requestWake() {
+  async function run(submit: () => Promise<object | null>, message: string) {
     try {
-      await wake.submit();
-      toast.success(`Waking ${name || computerId}`);
+      await submit();
+      toast.success(message);
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Couldn’t confirm the request. Check its status before trying again.");
     }
@@ -51,10 +53,20 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5 @lg:ml-auto @lg:items-end">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {!isOnline && (
-          <Button variant="outline" size="sm" disabled={wake.busy || wake.isError} onClick={() => void requestWake()}>
+          <Button variant="outline" size="sm" disabled={wake.busy || wake.isError} onClick={() => void run(wake.submit, `Waking ${name || computerId}`)}>
             <Zap /> Wake
+          </Button>
+        )}
+        {isOnline && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={sync.busy || sync.isError}
+            onClick={() => void run(sync.submit, `Synchronizing ${name || computerId}`)}
+          >
+            <RefreshCw /> Sync now
           </Button>
         )}
         {isOnline && POWER_TASKS.map((type) => {
@@ -90,7 +102,18 @@ export function PowerActions({ computerId, name, isOnline }: Props) {
         })}
       </div>
       <div role="status" className="text-xs text-muted-foreground empty:hidden @lg:text-right">
-        {isError || wake.isError ? "Power status unavailable" : showWake && wake.request ? (
+        {isError || wake.isError || sync.isError ? "Request status unavailable" : sync.task?.createdAt === newest ? (
+          <span className="[overflow-wrap:anywhere]">
+            Sync · {new Date(sync.task.createdAt).toLocaleString()} ·{" "}
+            {{
+              PENDING: "Waiting for PC",
+              CANCELLED: "Cancelled",
+              IN_PROGRESS: "Reporting inventory and applying apps",
+              SUCCESS: "Finished",
+              ERROR: <span className="text-destructive">{sync.task.error || "Synchronization failed"}</span>,
+            }[sync.task.status]}
+          </span>
+        ) : wake.request?.createdAt === newest ? (
           <span className="[overflow-wrap:anywhere]">
             Wake · {new Date(wake.request.createdAt).toLocaleString()} ·{" "}
             {{

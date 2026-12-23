@@ -17,6 +17,9 @@ export const computers = pgTable("computers", {
     clientVersion: text(),
     intuneId: text(),
     lastConnection: timestamptz(),
+    /** Newest event stream; only the end of this one counts as a disconnect. */
+    connectionId: text(),
+    disconnectedAt: timestamptz(),
     lastInventoryAt: timestamptz(),
     hardware: jsonb().$type<Hardware>(),
     mac: text(),

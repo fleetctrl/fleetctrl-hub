@@ -98,7 +98,7 @@ accounts receive the User role. Review the Users page after upgrading.
 ## Computer power controls
 
 Administrators can restart or shut down an online PC from Fleet. See the [Windows client patch and rollout instructions](docs/power-actions.md).
-They can also [wake an offline PC](docs/wake-on-lan.md) through another PC on the same network.
+They can [synchronize a PC immediately](docs/device-events.md) and [wake an offline PC](docs/wake-on-lan.md) through another PC on the same network.
 
 ## Device enrollment
 

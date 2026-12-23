@@ -1,5 +1,4 @@
 // Public server API of the computers feature.
-export { isOnline } from "../contract";
 export { computers, type ComputerRow } from "./schema";
 export {
     containsAllWords,
@@ -8,8 +7,10 @@ export {
     findComputerByJkt,
     findNetworkPeers,
     getComputer,
+    isComputerOnline,
     listComputers,
     pickComputers,
+    recordDisconnect,
     recordPresence,
     updateComputerIdentity,
 } from "./service";

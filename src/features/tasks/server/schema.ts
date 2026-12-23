@@ -3,7 +3,7 @@ import { createdAt, primaryId, timestamptz } from "@/server/db/columns";
 import { computers } from "@/features/computers/server";
 import { POWER_TASKS, TASK_STATUSES } from "../contract";
 
-export const taskType = pgEnum("task_type", ["SET_PASSWD", "SET_NETWORK_STRING", ...POWER_TASKS, "WAKE"]);
+export const taskType = pgEnum("task_type", ["SET_PASSWD", "SET_NETWORK_STRING", ...POWER_TASKS, "WAKE", "SYNC"]);
 export const taskStatus = pgEnum("task_status", [...TASK_STATUSES, "CANCELLED"]);
 
 /** An administrator's request to wake a computer. Its WAKE tasks belong to the PCs that send the packet. */

@@ -4,7 +4,7 @@ import { EventBus } from "@/server/events";
 import { createTestDatabase, type TestDatabase } from "@/server/testing/db";
 import { inventorySchema, isOnline } from "../contract";
 import { computers } from "./schema";
-import { findNetworkPeers, listComputersPaginated, recordPresence, updateInventory } from "./service";
+import { findNetworkPeers, isComputerOnline, listComputersPaginated, recordDisconnect, recordPresence, updateInventory } from "./service";
 
 const hardware = {
     cpu_name: "Test CPU", cpu_cores: 4, cpu_logical_processors: 8,
@@ -47,9 +47,28 @@ describe("device presence and inventory", () => {
 
     test("a PC stays online between one-minute heartbeats and goes offline soon after one is missed", () => {
         const now = Date.now();
-        expect(isOnline(now - 70_000, now)).toBe(true);
-        expect(isOnline(now - 80_000, now)).toBe(false);
-        expect(isOnline(undefined, now)).toBe(false);
+        expect(isOnline({ lastConnection: now - 70_000 }, now)).toBe(true);
+        expect(isOnline({ lastConnection: now - 80_000 }, now)).toBe(false);
+        expect(isOnline({}, now)).toBe(false);
+    });
+
+    test("only the end of the newest event stream without a later check-in marks a PC offline", async () => {
+        const id = await insert({});
+        const online = async () => isComputerOnline(await get(id));
+        const later = () => new Date(Date.now() + 1000);
+        await recordPresence(t.db, id, "first");
+        await recordPresence(t.db, id, "second");
+        await recordDisconnect(t.db, id, "first", later());
+        expect(await online()).toBe(true);
+        await recordDisconnect(t.db, id, "second", new Date(Date.now() - 1000));
+        expect(await online()).toBe(true);
+        await recordDisconnect(t.db, id, "second", later());
+        expect(await online()).toBe(false);
+        // A heartbeat keeps the stream identity and brings the PC back.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await recordPresence(t.db, id);
+        expect(await online()).toBe(true);
+        expect((await get(id)).connectionId).toBe("second");
     });
 
     test("inventory leaves presence unchanged and preserves omitted hardware", async () => {
@@ -94,6 +113,7 @@ describe("device presence and inventory", () => {
         const unresolved = await insert({ subnet, lastConnection: now });
         const exact = await insert({ subnet, gatewayMac, lastConnection: now });
         await insert({ subnet, gatewayMac, lastConnection: new Date(0) });
+        await insert({ subnet, gatewayMac, lastConnection: now, disconnectedAt: now });
         await insert({ subnet, gatewayMac });
         await insert({ subnet, gatewayMac: "00:00:5e:00:53:aa", lastConnection: now });
         await insert({ subnet: "192.168.2.0/24", gatewayMac, lastConnection: now });

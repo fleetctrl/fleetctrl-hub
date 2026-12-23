@@ -16,6 +16,7 @@ export function toComputerListItem(c: ComputerRow) {
         loginUser: opt(c.loginUser),
         clientVersion: opt(c.clientVersion),
         lastConnection: ms(c.lastConnection),
+        disconnectedAt: ms(c.disconnectedAt),
         intuneId: opt(c.intuneId),
         createdAt: c.createdAt.getTime(),
     };
@@ -31,6 +32,7 @@ export function toComputerTableRow(c: ComputerRow) {
         osVersion: opt(c.osVersion),
         loginUser: opt(c.loginUser),
         lastConnection: ms(c.lastConnection),
+        disconnectedAt: ms(c.disconnectedAt),
         clientVersion: opt(c.clientVersion),
         intuneId: opt(c.intuneId),
     };
@@ -47,6 +49,7 @@ export function toComputerDetail(c: ComputerRow, isAdministrator: boolean) {
         loginUser: opt(c.loginUser),
         clientVersion: opt(c.clientVersion),
         lastConnection: ms(c.lastConnection),
+        disconnectedAt: ms(c.disconnectedAt),
         lastInventoryAt: ms(c.lastInventoryAt),
         hardware: opt(c.hardware),
         rustdeskId: isAdministrator && c.rustdeskId !== null && c.rustdeskId > 0 ? c.rustdeskId : undefined,

@@ -92,7 +92,7 @@ function PinnedList({ ids }: { ids: string[] }) {
 
 function PinnedItem({ computer }: { computer: ComputerListItem }) {
   const { setOpenMobile } = useSidebar();
-  const { isOnline } = useComputerStatus(computer.id, computer.lastConnection);
+  const { isOnline } = useComputerStatus(computer);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild className="gap-3 px-3 text-[13px]">

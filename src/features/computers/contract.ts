@@ -50,10 +50,11 @@ export const listComputersQuerySchema = z.object({
     numItems: z.coerce.number().int().positive().max(500),
 });
 
-/** One entry of the `presence` SSE event: the newest `last_connection` of a computer, in epoch ms. */
+/** One entry of the `presence` SSE event, times in epoch ms. */
 export const presenceUpdateSchema = z.object({
     id: z.string(),
     lastConnection: z.number(),
+    disconnectedAt: z.number().optional(),
 });
 
 export const presenceEventSchema = z.array(presenceUpdateSchema);
@@ -65,6 +66,23 @@ export const PRESENCE_CHANNEL = "computer_presence";
 /** A computer counts as online when it was seen within this window: the one-minute heartbeat plus slack for a slow request. */
 export const ONLINE_WINDOW = 75 * 1000;
 
-export function isOnline(lastConnection: number | undefined, now: number) {
-    return lastConnection !== undefined && now - lastConnection < ONLINE_WINDOW;
+/** Last check-in and last lost event stream of a computer. Both only move forward. */
+export type Presence = { lastConnection?: number; disconnectedAt?: number };
+
+/** A lost event stream ends the window early, until the computer checks in again. */
+export function isOnline({ lastConnection, disconnectedAt }: Presence, now: number) {
+    return lastConnection !== undefined
+        && now - lastConnection < ONLINE_WINDOW
+        && (disconnectedAt === undefined || disconnectedAt < lastConnection);
+}
+
+function newest(a: number | undefined, b: number | undefined) {
+    return a === undefined || b === undefined ? a ?? b : Math.max(a, b);
+}
+
+export function mergePresence(a: Presence | undefined, b: Presence | undefined): Presence {
+    return {
+        lastConnection: newest(a?.lastConnection, b?.lastConnection),
+        disconnectedAt: newest(a?.disconnectedAt, b?.disconnectedAt),
+    };
 }

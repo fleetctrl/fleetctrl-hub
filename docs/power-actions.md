@@ -2,7 +2,7 @@
 
 Open **Fleet**, select an online computer, and choose **Restart** or **Shut down**. Only administrators see these controls. Check the computer name before confirming and ask anyone using the PC to save their work.
 
-The client checks for requests every 30 seconds. **Cancel** is available while the request is waiting. The Hub rejects a cancellation if the PC has already claimed the request. Unclaimed requests expire after five minutes. The Hub allows one active power request per PC.
+The client checks for requests every 30 seconds, or right away when its [event stream](device-events.md) is open. **Cancel** is available while the request is waiting. The Hub rejects a cancellation if the PC has already claimed the request. Unclaimed requests expire after five minutes. The Hub allows one active power request per PC.
 
 **Accepted by Windows** means the local Windows command succeeded. Check the last check-in to verify the result. A PC can stop its service before sending a final status. After five minutes without a result the Hub shows that the outcome is unknown. Check the PC before submitting another request.
 
