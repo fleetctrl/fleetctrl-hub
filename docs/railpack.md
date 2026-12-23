@@ -26,7 +26,8 @@ build and start command fields empty because they override `railpack.json`.
 
 ## Environment variables
 
-Set these at runtime. The build does not need them.
+Set these at runtime. The build does not need them. Copy [`railpack.env.example`](../railpack.env.example)
+into the platform's environment settings and fill it in.
 
 | Variable | Value |
 | --- | --- |
