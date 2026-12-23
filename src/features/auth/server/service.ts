@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, count, eq, gt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Database } from "@/server/db/client";
 import { uuidv7 } from "@/server/db/id";
 import { DomainError, NotFoundError } from "@/server/http/errors";
 import { hashToken } from "@/server/security/jwt";
 import type { acceptInvitationSchema, createUserSchema, inviteUserSchema, Role, setupSchema } from "../contract";
-import { account, invitations, session, user } from "./schema";
+import { account, invitations, passkey, session, twoFactor, user, verification } from "./schema";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 
@@ -26,8 +26,10 @@ async function lockDirectory(tx: Database, actorId?: string) {
 }
 
 export async function listDirectory(db: Database) {
-    const users = await db.select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
-        .from(user).orderBy(user.name, user.email);
+    const users = await db.select({
+        id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt,
+        twoFactorEnabled: user.twoFactorEnabled, passkeys: count(passkey.id),
+    }).from(user).leftJoin(passkey, eq(passkey.userId, user.id)).groupBy(user.id).orderBy(user.name, user.email);
     const pending = await db.select({
         id: invitations.id, email: invitations.email, role: invitations.role, expiresAt: invitations.expiresAt,
     }).from(invitations).where(gt(invitations.expiresAt, new Date())).orderBy(invitations.email);
@@ -87,6 +89,23 @@ export async function changeUser(db: Database, actorId: string, id: string, role
             await tx.delete(session).where(eq(session.userId, id));
             if (role === "user") await tx.delete(invitations).where(eq(invitations.invitedBy, id));
         }
+        return { success: true };
+    });
+}
+
+/** Recovers an account whose owner lost their authenticator: afterwards only the password is needed. */
+export async function resetSignInSecurity(db: Database, actorId: string, id: string) {
+    if (id === actorId) throw new DomainError("Manage your own sign-in security from your account page.", 409);
+    return db.transaction(async (tx) => {
+        await lockDirectory(tx, actorId);
+        const updated = await tx.update(user).set({ twoFactorEnabled: false, updatedAt: new Date() })
+            .where(eq(user.id, id)).returning({ id: user.id });
+        if (updated.length === 0) throw new NotFoundError("User not found.");
+        await tx.delete(twoFactor).where(eq(twoFactor.userId, id));
+        await tx.delete(passkey).where(eq(passkey.userId, id));
+        await tx.delete(session).where(eq(session.userId, id));
+        // Unfinished two-factor sign-ins and trusted devices store the user ID as their value.
+        await tx.delete(verification).where(eq(verification.value, id));
         return { success: true };
     });
 }

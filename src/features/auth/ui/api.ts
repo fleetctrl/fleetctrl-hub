@@ -27,7 +27,9 @@ export function useUserActions() {
     const changeRole = useApiMutation((id: string, role: Role) => call(users[":id"].$patch({ param: { id }, json: { role } })));
     const remove = useApiMutation((id: string) => call(users[":id"].$delete({ param: { id } })));
     const revoke = useApiMutation((id: string) => call(users.invitations[":id"].$delete({ param: { id } })));
-    return { create, invite, changeRole, remove, revoke };
+    const resetSecurity = useApiMutation((id: string) =>
+        call(users[":id"]["sign-in-security"].$delete({ param: { id } })));
+    return { create, invite, changeRole, remove, revoke, resetSecurity };
 }
 
 export function useSetupStatus() {
@@ -46,17 +48,25 @@ export const previewInvitation = (token: string) => call(access.preview.$post({ 
 export const acceptInvitation = (json: { token: string; name: string; password: string }) =>
     call(access.accept.$post({ json }));
 
-export async function verifyEnrollment(id: string, email: string, password: string): Promise<string> {
+/** Returns `twoFactorRequired` when the password is right but the account also needs an authenticator code. */
+export async function verifyEnrollment(
+    id: string,
+    credentials: { email: string; password: string; code?: string },
+): Promise<{ grant: string } | { twoFactorRequired: true }> {
     const response = await fetch("/auth/enrollment/verify", {
         method: "POST",
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, email, password }),
+        body: JSON.stringify({ id, ...credentials }),
     });
     if (response.status === 429) throw new Error("Too many attempts. Wait a moment and try again.");
-    if (response.status === 401) throw new Error("Check your administrator email and password.");
+    if (response.status === 401) {
+        throw new Error(credentials.code
+            ? "Check the code from your authenticator app."
+            : "Check your administrator email and password.");
+    }
     if (!response.ok) throw new Error("Unable to verify this enrollment request.");
-    return (await response.json()).grant;
+    return response.json();
 }

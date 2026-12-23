@@ -30,8 +30,16 @@ Invitation links carry a random token in a URL fragment. The browser sends the t
 body. Only its hash is stored. Redeeming a link deletes the invitation and creates a credential
 in one transaction using the email and role selected by the administrator.
 
+Two-factor authentication and passkeys use the Better Auth plugins under `/auth/two-factor/*` and
+`/auth/passkey/*`. A password sign-in with two-factor enabled returns `twoFactorRedirect` and a
+short-lived cookie instead of a session. Passkeys skip the code, so
+[`passkey-user-verification.ts`](../src/features/auth/server/passkey-user-verification.ts) rejects
+assertions without user verification. An administrator can reset another account's second factor
+and passkeys, which also ends its sessions.
+
 The enrollment page uses `POST /auth/enrollment/verify` to verify administrator credentials
-without opening a dashboard session. Better Auth applies rate limiting. The page keeps the
+without opening a dashboard session. Accounts with two-factor enabled first get
+`{"twoFactorRequired":true}` and must repeat the request with a `code`. Better Auth applies rate limiting. The page keeps the
 resulting grant in memory and sends it only to `/api/access/enrollment-requests/{id}`.
 The server checks the request ID, the ten-minute grant expiry and the current administrator
 role on every review and decision. The request's own expiry and one-decision limit still apply.

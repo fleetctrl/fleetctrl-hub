@@ -13,6 +13,7 @@ import { decideEnrollment, reviewEnrollment } from "../api";
 
 type Step =
   | { status: "verify" }
+  | { status: "code"; email: string; password: string }
   | { status: "pending"; grant: string; name: string; expiresAt: number }
   | { status: "approved" | "completed" | "denied" }
   | { status: "unavailable"; message: string };
@@ -58,6 +59,49 @@ export function EnrollmentApproval({ id }: { id: string }) {
     }
   }
 
+  async function verify(credentials: { email: string; password: string; code?: string }): Promise<Step> {
+    const verification = await verifyEnrollment(id, credentials);
+    if ("twoFactorRequired" in verification) {
+      return { status: "code", email: credentials.email, password: credentials.password };
+    }
+    const { grant } = verification;
+    const request = await reviewEnrollment(id, grant);
+    return request.status === "pending"
+      ? { status: "pending", grant, name: request.name, expiresAt: request.expiresAt }
+      : { status: request.status };
+  }
+
+  if (step.status === "code") {
+    const { email, password } = step;
+    return (
+      <form
+        key="code"
+        method="post"
+        className="grid w-full min-w-0 gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const code = String(new FormData(event.currentTarget).get("code")).replace(/\s/g, "");
+          void submit(() => verify({ email, password, code }));
+        }}
+      >
+        <div className="grid gap-2">
+          <h1 className="text-[22px] font-semibold tracking-tight">Two-factor authentication</h1>
+          <p className="text-sm text-muted-foreground">
+            Enter the six-digit code from your authenticator app to verify your administrator account.
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="totp">Authentication code</Label>
+          <Input
+            id="totp" name="code" required autoFocus autoComplete="one-time-code" inputMode="numeric" maxLength={16}
+            placeholder="123456" className="h-10 font-mono tracking-widest" disabled={pending}
+          />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        </div>
+        <Button type="submit" disabled={pending}>{pending && <Spinner />} Verify administrator</Button>
+      </form>
+    );
+  }
   if (step.status === "verify") {
     return (
       <form
@@ -71,13 +115,9 @@ export function EnrollmentApproval({ id }: { id: string }) {
           if (!password) return;
           const email = String(new FormData(event.currentTarget).get("email"));
           void submit(async () => {
-            const verification = verifyEnrollment(id, email, password.value);
+            const verification = verify({ email, password: password.value });
             password.value = "";
-            const grant = await verification;
-            const request = await reviewEnrollment(id, grant);
-            return request.status === "pending"
-              ? { status: "pending", grant, name: request.name, expiresAt: request.expiresAt }
-              : { status: request.status };
+            return verification;
           });
         }}
       >

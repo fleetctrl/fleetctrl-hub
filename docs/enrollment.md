@@ -32,6 +32,7 @@ fleetctrl enroll --url "https://fleet.example.com/api" --key "<enrollment-key>"
 With a key, the service can enroll on startup without a user present. Without a key, the CLI
 or desktop app opens the Hub enrollment page and shows a code. The administrator can also
 open the link on another trusted device. They verify their email and password on the Hub,
+plus an authenticator code if their account uses two-factor authentication,
 check the PC name and enter the code from the computer.
 
 Verification applies only to that request. It leaves existing dashboard sessions unchanged
