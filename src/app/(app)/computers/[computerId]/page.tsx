@@ -45,7 +45,10 @@ export default function Computer() {
         </Breadcrumb>
       }
     >
-      <ComputerInspector key={computerId} computer={computer} tab={tab} />
+      {/* Viewport without the site header, margins, padding and border of the page. */}
+      <div className="flex h-[calc(100dvh-7rem-2px)] w-full min-w-0 flex-col">
+        <ComputerInspector key={computerId} computer={computer} tab={tab} />
+      </div>
     </PageWrapper>
   );
 }

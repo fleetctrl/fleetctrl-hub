@@ -386,7 +386,7 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
             </div>
           )}
           {selected ? (
-            <div key={selected} className="min-h-0 flex-1 overflow-y-auto px-5 lg:px-7">
+            <div key={selected} className="flex min-h-0 flex-1 flex-col px-5 lg:px-7">
               <Device id={selected} tab={tab} />
             </div>
           ) : (

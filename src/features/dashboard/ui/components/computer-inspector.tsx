@@ -25,6 +25,10 @@ const labels = {
   apps: "Apps",
   groups: "Groups",
 } satisfies Record<(typeof tabs)[number], string>;
+// Only the content below the header and tabs scrolls. The negative margin moves the scrollbar out of
+// the text; on very short screens the minimum height makes the whole inspector scroll instead.
+const scrollArea = "-mx-4 mt-0 min-h-48 flex-1 overflow-y-auto px-4 py-5 focus-visible:ring-inset";
+
 const tabParam = parseAsStringLiteral(tabs).withDefault("overview");
 
 export function useInspectorTab() {
@@ -39,6 +43,7 @@ export function useInspectorTab() {
 
 type Tab = ReturnType<typeof useInspectorTab>;
 
+/** Fills its parent, which must be a flex column with a limited height. */
 export function ComputerInspector({
   computer,
   tab,
@@ -65,39 +70,42 @@ function Inspector({ computer, tab }: { computer: ComputerDetail; tab: Tab }) {
   const { isOnline, lastConnection } = useComputerStatus(computer);
   const admin = useIsAdministrator();
   return (
-    <div className="@container w-full min-w-0">
-      <div className="flex flex-wrap items-center gap-4 py-5">
-        <div aria-hidden className="relative hidden w-[72px] shrink-0 @sm:block">
-          <div className="aspect-[1.55] rounded-[5px] border-[3px] border-[#28282f] bg-[url(/ribbons.svg)] bg-cover shadow-sm" />
-          <div className="mx-auto h-2 w-3 bg-gradient-to-b from-zinc-500 to-zinc-300" />
-          <div className="mx-auto h-0.5 w-8 rounded-full bg-zinc-400" />
-        </div>
-        <div className="min-w-0 flex-1 basis-44">
-          <h1 className="break-all text-xl font-semibold tracking-tight">
-            {computer.name || "Unnamed computer"}
-          </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-            <span className={cn("size-2 rounded-full", isOnline ? "bg-emerald-500" : "bg-zinc-400")} />
-            <span className="font-medium text-foreground">{isOnline ? "Online" : "Offline"}</span>
-            <span>·</span>
-            <span title={lastConnection ? new Date(lastConnection).toLocaleString() : undefined}>
-              {lastConnection ? "Last seen " + relativeTime(lastConnection) : "Never seen"}
-            </span>
+    <div className="@container flex min-h-0 w-full min-w-0 flex-1 flex-col">
+      <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+        <div className="flex shrink-0 flex-wrap items-center gap-4 py-5">
+          <div aria-hidden className="relative hidden w-[72px] shrink-0 @sm:block">
+            <div className="aspect-[1.55] rounded-[5px] border-[3px] border-[#28282f] bg-[url(/ribbons.svg)] bg-cover shadow-sm" />
+            <div className="mx-auto h-2 w-3 bg-gradient-to-b from-zinc-500 to-zinc-300" />
+            <div className="mx-auto h-0.5 w-8 rounded-full bg-zinc-400" />
           </div>
+          <div className="min-w-0 flex-1 basis-44">
+            <h1 className="break-all text-xl font-semibold tracking-tight">
+              {computer.name || "Unnamed computer"}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+              <span className={cn("size-2 rounded-full", isOnline ? "bg-emerald-500" : "bg-zinc-400")} />
+              <span className="font-medium text-foreground">{isOnline ? "Online" : "Offline"}</span>
+              <span>·</span>
+              <span title={lastConnection ? new Date(lastConnection).toLocaleString() : undefined}>
+                {lastConnection ? "Last seen " + relativeTime(lastConnection) : "Never seen"}
+              </span>
+            </div>
+          </div>
+          {admin && (
+            <PowerActions key={computer.id} computerId={computer.id} name={computer.name} isOnline={isOnline} />
+          )}
         </div>
-        {admin && (
-          <PowerActions key={computer.id} computerId={computer.id} name={computer.name} isOnline={isOnline} />
+        {admin ? (
+          <AssignmentTabs computer={computer} tab={tab} lastConnection={lastConnection} />
+        ) : (
+          <div className={cn(scrollArea, "pt-0")}>
+            <ComputerOverview computer={computer} lastConnection={lastConnection} />
+          </div>
         )}
       </div>
-      {admin ? (
-        <AssignmentTabs computer={computer} tab={tab} lastConnection={lastConnection} />
-      ) : (
-        <ComputerOverview computer={computer} lastConnection={lastConnection} />
-      )}
     </div>
   );
 }
-
 
 function AssignmentTabs({ computer, tab, lastConnection }: {
   computer: ComputerDetail;
@@ -116,10 +124,10 @@ function AssignmentTabs({ computer, tab, lastConnection }: {
   };
 
   return (
-    <Tabs {...tab}>
+    <Tabs {...tab} className="flex min-h-0 flex-1 flex-col">
       <TabsList
         aria-label="Computer details"
-        className="flex h-auto w-full justify-start gap-4 overflow-x-auto rounded-none border-b bg-transparent p-0 @sm:gap-6"
+        className="flex h-auto w-full shrink-0 justify-start gap-4 overflow-x-auto rounded-none border-b bg-transparent p-0 @sm:gap-6"
       >
         {tabs.map((name) => (
           <TabsTrigger
@@ -140,17 +148,17 @@ function AssignmentTabs({ computer, tab, lastConnection }: {
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsContent value="overview" className="mt-5 pb-5">
+      <TabsContent value="overview" className={scrollArea}>
         <ComputerOverview computer={computer} lastConnection={lastConnection} />
       </TabsContent>
-      <TabsContent value="inventory" className="mt-5 pb-5">
+      <TabsContent value="inventory" className={scrollArea}>
         <ComputerInventory computerId={computer.id} />
       </TabsContent>
-      <TabsContent value="software" className="mt-5 pb-5">
+      <TabsContent value="software" className={scrollArea}>
         <InstalledSoftware computerId={computer.id} />
       </TabsContent>
       {(["apps", "groups"] as const).map((name) => (
-        <TabsContent key={name} value={name} className="mt-5 space-y-4 pb-5">
+        <TabsContent key={name} value={name} className={cn(scrollArea, "space-y-4")}>
           {isError && (
             <div
               role="status"
