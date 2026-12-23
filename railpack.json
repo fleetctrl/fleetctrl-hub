@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "node",
+  "packages": {
+    "node": "22"
+  },
+  "steps": {
+    "build": {
+      "commands": ["...", "pnpm run build:api"]
+    }
+  },
+  "deploy": {
+    "startCommand": "node dist/api/migrate.js && exec node --enable-source-maps dist/api/index.js --dashboard",
+    "variables": {
+      "NEXT_TELEMETRY_DISABLED": "1",
+      "PORT": "3000"
+    }
+  }
+}
