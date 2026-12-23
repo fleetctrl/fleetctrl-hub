@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AppWindow,
   ArrowDown,
   ArrowUp,
   CornerDownLeft,
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 
 const pages = [
   { title: "Fleet", href: "/dashboard", icon: Columns2 },
+  { title: "Software", href: "/software", icon: AppWindow },
   { title: "Groups", href: "/groups", icon: Users },
   { title: "Apps", href: "/apps", icon: Boxes },
   { title: "Create app", href: "/apps/create", icon: Plus },

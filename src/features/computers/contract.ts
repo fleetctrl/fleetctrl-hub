@@ -171,3 +171,5 @@ export function mergePresence(a: Presence | undefined, b: Presence | undefined):
         disconnectedAt: newest(a?.disconnectedAt, b?.disconnectedAt),
     };
 }
+
+export const softwareInstallationsQuerySchema = z.object({ key: z.string().min(1) });

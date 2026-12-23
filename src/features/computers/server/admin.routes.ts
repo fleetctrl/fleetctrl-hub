@@ -3,10 +3,11 @@ import { Hono } from "hono";
 import type { SessionEnv } from "@/features/auth/server";
 import type { AppDeps } from "@/server/deps";
 import { mapPage } from "@/server/pagination";
-import { listComputersQuerySchema } from "../contract";
+import { listComputersQuerySchema, softwareInstallationsQuerySchema } from "../contract";
 import { toComputerDetail, toComputerDetails, toComputerListItem, toComputerTableRow } from "./dto";
 import { presenceStream } from "./presence";
 import { getComputer, getComputerDetails, listComputers, listComputersPaginated, removeComputer } from "./service";
+import { listSoftware, listSoftwareInstallations } from "./software";
 
 export function computersAdminRoutes(deps: AppDeps) {
     return new Hono<SessionEnv>()
@@ -35,4 +36,13 @@ export function computersAdminRoutes(deps: AppDeps) {
         });
 }
 
+/** Mounted outside `/computers`, where `requireDashboardAccess` lets every user read one path level. */
+export function softwareAdminRoutes(deps: AppDeps) {
+    return new Hono<SessionEnv>()
+        .get("/", async (c) => c.json(await listSoftware(deps.db)))
+        .get("/installations", validate("query", softwareInstallationsQuerySchema), async (c) =>
+            c.json(await listSoftwareInstallations(deps.db, c.req.valid("query").key)));
+}
+
+export type SoftwareAdminRoutes = ReturnType<typeof softwareAdminRoutes>;
 export type ComputersAdminRoutes = ReturnType<typeof computersAdminRoutes>;

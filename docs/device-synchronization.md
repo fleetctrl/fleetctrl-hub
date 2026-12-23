@@ -57,6 +57,11 @@ Every section is optional. A reported section replaces the stored one, an omitte
 list clears it. The Hub ignores unknown fields. A Hub without this feature ignores `details`. The zod schema in
 `src/features/computers/contract.ts` defines the fields.
 
+**Software** in the main menu lists the applications of all computers with the versions in use and who has them
+(`GET /api/admin/software` and `GET /api/admin/software/installations?key=…`, administrators only). It shows the
+last inventory of every computer, including offline ones. Many applications put their version in the name, so the
+Hub removes dotted version numbers from names before grouping: `7-Zip 24.09 (x64)` and `7-Zip 25.01 (x64)` are one item.
+
 Applications installed by one user are visible only while that user is signed in. Microsoft Store apps are not included.
 
 Validation: `pnpm test:sync`, `pnpm exec tsc --noEmit`, and `pnpm lint`.
