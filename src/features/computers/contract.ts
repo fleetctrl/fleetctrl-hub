@@ -144,6 +144,9 @@ export const presenceUpdateSchema = z.object({
 
 export const presenceEventSchema = z.array(presenceUpdateSchema);
 
+/** The `changes` SSE event: topics of changed data. */
+export const changesEventSchema = z.array(z.string());
+
 export type PresenceUpdate = z.infer<typeof presenceUpdateSchema>;
 
 export const PRESENCE_CHANNEL = "computer_presence";

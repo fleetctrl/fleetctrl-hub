@@ -20,7 +20,7 @@ export function computersAdminRoutes(deps: AppDeps) {
             const rows = await listComputers(deps.db);
             return c.json(rows.map(toComputerListItem));
         })
-        .get("/presence", (c) => presenceStream(c, deps.pubsub))
+        .get("/presence", (c) => presenceStream(c, deps.pubsub, c.var.role === "administrator"))
         .get("/:id", async (c) => {
             const computer = await getComputer(deps.db, c.req.param("id"));
             return c.json(computer ? toComputerDetail(computer, c.var.role === "administrator") : null);

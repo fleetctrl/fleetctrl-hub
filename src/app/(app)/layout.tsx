@@ -5,7 +5,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { cookies } from "next/headers";
 import { Metadata } from "next";
 import { globalMetaTitle } from "@/lib/meta";
-import { ComputerPresenceProvider } from "@/features/computers/ui";
+import { LiveUpdatesProvider } from "@/features/computers/ui";
 
 export const metadata: Metadata = {
   title: `Dashboard - ${globalMetaTitle}`,
@@ -18,14 +18,14 @@ export default async function ProtectedLayout({ children }: { children: React.Re
 
   return (
     <DashboardAccess>
-      <ComputerPresenceProvider>
+      <LiveUpdatesProvider>
         <PinProvider>
           <SidebarProvider defaultOpen={defaultOpen}>
             <AppSidebar />
             <SidebarInset>{children}</SidebarInset>
           </SidebarProvider>
         </PinProvider>
-      </ComputerPresenceProvider>
+      </LiveUpdatesProvider>
     </DashboardAccess>
   );
 }

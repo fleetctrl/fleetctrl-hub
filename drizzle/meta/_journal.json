@@ -57,6 +57,13 @@
       "when": 1798058378630,
       "tag": "0007_computer_details",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798118014898,
+      "tag": "0008_dashboard_changes",
+      "breakpoints": true
     }
   ]
 }

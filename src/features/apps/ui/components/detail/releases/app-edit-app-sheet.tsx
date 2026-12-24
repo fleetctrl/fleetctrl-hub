@@ -62,14 +62,15 @@ export function EditAppSheet({ app, open, onOpenChange }: EditAppSheetProps) {
         },
     });
 
-    // Reset form when app prop changes
+    // Follow changes made elsewhere, but keep what the user is typing.
     useEffect(() => {
+        if (open) return;
         form.reset({
             display_name: app.display_name,
             description: app.description || "",
             publisher: app.publisher || "",
         });
-    }, [app, form]);
+    }, [app, form, open]);
 
     async function onSubmit(values: z.infer<typeof formSchema>) {
         try {

@@ -141,6 +141,8 @@ export function DynamicGroupsTable() {
     },
   });
 
+  const { isDirty } = form.formState;
+
   // Fetch full group details when editing
   const editingGroupId =
     dialogState?.mode === "edit" ? dialogState.groupId : null;
@@ -151,7 +153,8 @@ export function DynamicGroupsTable() {
       description?: string | null;
       ruleExpression: unknown;
     }) => {
-      if (dialogState?.mode !== "edit") {
+      // Refetches must not overwrite unsaved edits.
+      if (dialogState?.mode !== "edit" || isDirty) {
         return;
       }
       form.reset({
@@ -161,7 +164,7 @@ export function DynamicGroupsTable() {
         ruleExpression: apiToFormFormat(editingGroup.ruleExpression),
       });
     },
-    [dialogState?.mode, form],
+    [dialogState?.mode, form, isDirty],
   );
 
   const openCreateDialog = () => {
@@ -256,6 +259,7 @@ export function DynamicGroupsTable() {
     data: groupRows,
     columns: dynamicGroupsTableColumns,
     getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
     meta: {
       onEdit: openEditDialog,
       onDelete: setDeleteGroupId,

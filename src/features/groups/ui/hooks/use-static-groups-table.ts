@@ -84,13 +84,17 @@ export function useStaticGroupsTable() {
     if (editMembersQuery.status === "CanLoadMore") editMembersQuery.loadMore(MEMBER_PAGE_SIZE);
   }, [editMembersQuery]);
 
+  const { isDirty } = form.formState;
+
   useEffect(() => {
-    if (!editingGroupId || editMembersQuery.status !== "Exhausted" || loadedEditGroupId === editingGroupId) return;
+    if (!editingGroupId || editMembersQuery.status !== "Exhausted") return;
+    // Refetches must not overwrite unsaved edits.
+    if (loadedEditGroupId === editingGroupId && isDirty) return;
     const group = groups.find((item) => item.id === editingGroupId);
     if (!group) return;
     form.reset({ id: group.id, displayName: group.displayName, memberIds: [...editMembersQuery.results] });
     setLoadedEditGroupId(editingGroupId);
-  }, [editMembersQuery.results, editMembersQuery.status, editingGroupId, form, groups, loadedEditGroupId]);
+  }, [editMembersQuery.results, editMembersQuery.status, editingGroupId, form, groups, isDirty, loadedEditGroupId]);
 
   const createGroupMutation = useCreateStaticGroup();
   const editGroupMutation = useUpdateStaticGroup();
@@ -174,6 +178,7 @@ export function useStaticGroupsTable() {
     data: groupRows,
     columns: staticGroupsTableColumns,
     getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
     meta: {
       onEdit: openEditDialog,
       onActionComplete: () => undefined,

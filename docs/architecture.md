@@ -84,6 +84,21 @@ and streams changes at `/api/admin/computers/presence`. Clients hold a similar s
 [announces new tasks](device-events.md) and reveals when a PC shuts down. The dashboard refreshes its queries after a
 reconnect and derives offline status from elapsed time.
 
+## Live updates
+
+The dashboard shows changes within a second or two, whoever made them. Triggers from migration
+`0008_dashboard_changes` announce committed changes on the `dashboard_changes` channel, so jobs, Better Auth
+and FK cascades are covered too. Heartbeats and repeated reports with the same state are not announced.
+The payload is only a topic, such as `groups` or `computer:<id>`. The presence stream forwards
+topics as a `changes` event at most once per second. Users who are not administrators receive only topics about computers.
+
+[`live-updates.ts`](../src/lib/api/live-updates.ts) maps topics to the queries they affect and refetches the visible ones.
+Hidden tabs refetch when the user returns. After a reconnect the dashboard refetches everything.
+
+To show a new table in the dashboard, add its triggers in a custom migration
+(`pnpm exec drizzle-kit generate --custom`). A new column needs a migration only for `computers`, `computer_details`
+and `computer_apps_installs`, whose triggers list columns. [`changes.test.ts`](../src/server/changes.test.ts) fails when a table has no triggers.
+
 The application runs Drizzle migrations before startup and ensures the RustFS bucket exists.
 The files feature stores metadata in PostgreSQL and objects in RustFS. The API streams downloads
 because clients send authorization headers that S3 would reject on a redirect. Foreign keys protect

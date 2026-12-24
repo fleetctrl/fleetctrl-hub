@@ -129,6 +129,7 @@ export function ClientUpdatesTable() {
     data: rows,
     columns: clientColumns,
     getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
   });
 
   const activeVersion = activeUpdate
