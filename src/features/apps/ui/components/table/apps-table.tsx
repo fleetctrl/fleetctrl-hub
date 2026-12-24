@@ -56,6 +56,7 @@ export function AppsTable() {
     data: appRows,
     columns: appsTableColumns,
     getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
     meta: {
       onEdit: openEditDialog,
     } satisfies AppsTableMeta,

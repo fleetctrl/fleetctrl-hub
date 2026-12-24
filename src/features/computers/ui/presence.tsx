@@ -2,9 +2,18 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore, type PropsWithChildren } from "react";
+import type { z } from "zod";
 import { useCurrentTime } from "@/hooks/use-current-time";
-import { isOnline, mergePresence, presenceEventSchema, type Presence, type PresenceUpdate } from "../contract";
-import { computerKeys, computersApiBase, type ComputerListItem } from "./api";
+import { createLiveUpdates } from "@/lib/api/live-updates";
+import {
+    changesEventSchema,
+    isOnline,
+    mergePresence,
+    presenceEventSchema,
+    type Presence,
+    type PresenceUpdate,
+} from "../contract";
+import { computersApiBase } from "./api";
 
 export { isOnline, mergePresence, ONLINE_WINDOW } from "../contract";
 
@@ -26,38 +35,51 @@ function applyUpdates(updates: PresenceUpdate[]) {
     for (const listener of listeners) listener();
 }
 
+const RECONNECT_MS = 10_000;
+
+function parseEvent<T>(schema: z.ZodType<T>, data: string): T | undefined {
+    try {
+        return schema.safeParse(JSON.parse(data)).data;
+    } catch {
+        // malformed event; the next refetch corrects the state
+        return undefined;
+    }
+}
+
 /**
- * Opens one EventSource per tab to `GET /admin/computers/presence`. Every (re)connect and every
- * `resync` refetches computer queries, so updates missed while disconnected are not lost.
+ * Opens one EventSource per tab to `GET /admin/computers/presence`, which pushes the online status
+ * and announces changed data. Every (re)connect and every `resync` refetches all visible queries,
+ * so changes missed while disconnected are not lost.
  */
-export function ComputerPresenceProvider({ children }: PropsWithChildren) {
+export function LiveUpdatesProvider({ children }: PropsWithChildren) {
     const queryClient = useQueryClient();
     useEffect(() => {
-        const source = new EventSource(`${computersApiBase}/presence`);
-        const resync = () => void queryClient.invalidateQueries({ queryKey: computerKeys.all });
-        source.addEventListener("open", resync);
-        source.addEventListener("resync", resync);
-        source.addEventListener("presence", (event) => {
-            try {
-                const parsed = presenceEventSchema.safeParse(JSON.parse(event.data));
-                if (!parsed.success) return;
-                const newIds = parsed.data.filter(update => !latest.has(update.id));
-                applyUpdates(parsed.data);
-                if (newIds.length) {
-                    // A first check-in can belong to a machine enrolled while the fleet is open.
-                    const list = queryClient.getQueryData<ComputerListItem[]>(computerKeys.list);
-                    if (list) {
-                        const known = new Set(list.map(computer => computer.id));
-                        if (newIds.some(update => !known.has(update.id))) {
-                            void queryClient.invalidateQueries({ queryKey: computerKeys.list });
-                        }
-                    }
-                }
-            } catch {
-                // malformed event; the next refetch corrects the state
-            }
-        });
-        return () => source.close();
+        const updates = createLiveUpdates(queryClient);
+        let source: EventSource;
+        let retry: number | undefined;
+        function connect() {
+            source = new EventSource(`${computersApiBase}/presence`);
+            source.addEventListener("open", updates.refreshAll);
+            source.addEventListener("resync", updates.refreshAll);
+            source.addEventListener("presence", (event) => {
+                const presence = parseEvent(presenceEventSchema, event.data);
+                if (presence) applyUpdates(presence);
+            });
+            source.addEventListener("changes", (event) => {
+                const changes = parseEvent(changesEventSchema, event.data);
+                if (changes) updates.apply(changes);
+            });
+            source.addEventListener("error", () => {
+                // Browsers reconnect after a network failure, but give up on an error response,
+                // such as a 502 from the proxy while the Hub restarts.
+                if (source.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, RECONNECT_MS);
+            });
+        }
+        connect();
+        return () => {
+            window.clearTimeout(retry);
+            source.close();
+        };
     }, [queryClient]);
     return children;
 }
