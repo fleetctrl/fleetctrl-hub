@@ -9,6 +9,7 @@ const queriesByTopic = new Map<string, (id: string) => QueryKey[]>([
     ["apps", () => [["apps"]]],
     ["tasks", () => [["tasks"]]],
     ["client-updates", () => [["client-updates"]]],
+    ["client-progress", () => [["client-updates", "progress"]]],
     ["enrollment-tokens", () => [["enrollment-tokens"]]],
     ["users", () => [["users"]]],
 ]);

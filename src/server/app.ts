@@ -13,6 +13,8 @@ import {
 import {
     clientUpdateHeader,
     clientUpdatesAdminRoutes,
+    advanceAutomatic,
+    releaseJob,
     clientUpdatesDeviceRoutes,
     clientUpdatesPublicRoutes,
 } from "@/features/client-updates/server";
@@ -90,6 +92,7 @@ function createAdminApp(deps: AppDeps, auth: ReturnType<typeof createAuth>) {
 }
 
 const kernelJobs: Job[] = [
+    { name: "client-rollouts", schedule: "*/5 * * * *", run: advanceAutomatic },
     { name: "dpop-jti-cleanup", schedule: "*/10 * * * *", run: async (tx) => ({ purged: await purgeExpiredJtis(tx) }) },
 ];
 
@@ -116,6 +119,6 @@ export function createServer(deps: AppDeps) {
     app.all("/admin", (c) => admin.fetch(c.req.raw, c.env));
     app.all("*", (c) => device.fetch(c.req.raw, c.env));
 
-    const jobs: Job[] = [...kernelJobs, ...deviceAuthJobs, ...groupsJobs, ...filesJobs(deps.storage)];
+    const jobs: Job[] = [...kernelJobs, releaseJob(deps), ...deviceAuthJobs, ...groupsJobs, ...filesJobs(deps.storage)];
     return { app, auth, jobs };
 }

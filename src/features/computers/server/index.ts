@@ -16,3 +16,4 @@ export {
 } from "./service";
 export { computersDeviceRoutes } from "./device.routes";
 export { computersAdminRoutes, softwareAdminRoutes, type ComputersAdminRoutes } from "./admin.routes";
+export { isOnline } from "../contract";

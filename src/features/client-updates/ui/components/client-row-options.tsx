@@ -1,8 +1,6 @@
 "use client";
-
 import { useState } from "react";
-import { MoreHorizontal, Play, Pause, Trash2 } from "lucide-react";
-
+import { MoreHorizontal, Pause, Play, Trash2, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,139 +8,98 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { useActivateClientUpdate, useDeactivateClientUpdate, useRemoveClientUpdate } from "../api";
-import { toast } from "sonner";
-
-interface RowOptionsProps {
-  versionId: string;
-  isActive: boolean;
-  onActionComplete?: () => Promise<void> | void;
-}
+import { Confirmation, type Decision } from "./confirmation";
 
 export default function ClientRowOptions({
-  versionId,
-  isActive,
-  onActionComplete,
-}: RowOptionsProps) {
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-
-  const setActive = useActivateClientUpdate();
-  const deactivate = useDeactivateClientUpdate();
-  const remove = useRemoveClientUpdate();
-
-  const handleActivate = async () => {
-    setActionLoading("activate");
-    try {
-      await setActive({ id: versionId });
-      toast.success("Version activated");
-      onActionComplete?.();
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      toast.error("Failed to activate version: " + message);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleDeactivate = async () => {
-    setActionLoading("deactivate");
-    try {
-      await deactivate({ id: versionId });
-      toast.success("Version deactivated");
-      onActionComplete?.();
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      toast.error("Failed to deactivate version: " + message);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleDelete = async () => {
-    setActionLoading("delete");
-    try {
-      await remove({ id: versionId });
-      toast.success("Version deleted");
-      onActionComplete?.();
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      toast.error("Failed to delete version: " + message);
-    } finally {
-      setActionLoading(null);
-      setDeleteDialogOpen(false);
-    }
-  };
-
+  id,
+  version,
+  stable,
+  candidate,
+  locked,
+  pilot,
+}: {
+  id: string;
+  version: string;
+  stable: boolean;
+  candidate: boolean;
+  locked: boolean;
+  pilot?: () => void;
+}) {
+  const activate = useActivateClientUpdate(),
+    deactivate = useDeactivateClientUpdate(),
+    remove = useRemoveClientUpdate();
+  const [decision, confirm] = useState<Decision | null>(null);
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <MoreHorizontal className="h-4 w-4" />
-            <span className="sr-only">Open menu</span>
+          <Button variant="ghost" size="icon" aria-label={"Actions for " + version}>
+            <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {isActive ? (
+          {pilot && (
+            <DropdownMenuItem onSelect={pilot}>
+              <FlaskConical />
+              Start pilot
+            </DropdownMenuItem>
+          )}
+          {stable ? (
             <DropdownMenuItem
-              onClick={handleDeactivate}
-              disabled={actionLoading === "deactivate"}
+              disabled={locked}
+              onSelect={() =>
+                confirm({
+                  title: "Deactivate " + version + "?",
+                  description:
+                    "Computers will stop receiving stable updates. Enrollment will no longer offer this installer.",
+                  label: "Deactivate",
+                  apply: () => deactivate({ id }),
+                  success: "Stable version deactivated",
+                })
+              }
             >
-              <Pause className="mr-2 h-4 w-4" />
+              <Pause />
               Deactivate
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem
-              onClick={handleActivate}
-              disabled={actionLoading === "activate"}
+              disabled={locked}
+              onSelect={() =>
+                confirm({
+                  title: "Make " + version + " stable for all?",
+                  description:
+                    "All eligible computers will receive this version immediately, bypassing pilot testing. Newer clients will keep their version.",
+                  label: "Set as stable",
+                  apply: () => activate({ id }),
+                  success: "Stable version updated",
+                })
+              }
             >
-              <Play className="mr-2 h-4 w-4" />
-              Set as Active
+              <Play />
+              Set as stable for all
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
-            onClick={() => setDeleteDialogOpen(true)}
-            className="text-destructive focus:text-destructive"
-            disabled={isActive || actionLoading === "delete"}
+            disabled={stable || candidate}
+            className="text-destructive"
+            onSelect={() =>
+              confirm({
+                title: "Delete " + version + "?",
+                description: "This permanently removes the release from the library.",
+                label: "Delete release",
+                danger: true,
+                apply: () => remove({ id }),
+                success: "Release removed",
+              })
+            }
           >
-            <Trash2 className="mr-2 h-4 w-4" />
+            <Trash2 />
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this version?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete this client version and its binary
-              file. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={actionLoading === "delete"}
-            >
-              {actionLoading === "delete" ? "Deleting..." : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Confirmation decision={decision} close={() => confirm(null)} />
     </>
   );
 }

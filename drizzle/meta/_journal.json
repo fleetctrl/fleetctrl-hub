@@ -64,6 +64,27 @@
       "when": 1798118014898,
       "tag": "0008_dashboard_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798120793442,
+      "tag": "0009_client_rollouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798122518552,
+      "tag": "0010_client_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798123502740,
+      "tag": "0011_client_wave_resume",
+      "breakpoints": true
     }
   ]
 }

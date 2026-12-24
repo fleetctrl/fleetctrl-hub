@@ -1,5 +1,6 @@
 "use client";
 
+import { versionSortKey } from "@/lib/version-sort-key";
 import { useMemo, useRef, useState, useEffect } from "react";
 import Link from "next/link";
 import { parseAsBoolean, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
@@ -98,7 +99,7 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
           computer,
           seen: presence.lastConnection ?? 0,
           online: isOnline(presence, now),
-          update: !!version && computer.clientVersion !== version,
+          update: !!version && !!computer.clientVersion && versionSortKey(computer.clientVersion) < versionSortKey(version),
         };
       })
       .sort((a, b) => {
@@ -251,7 +252,7 @@ function Fleet({ hubUrl }: { hubUrl?: string }) {
                   title={
                     label === "Updates"
                       ? version
-                        ? "Client version differs from " + version
+                        ? "Client version older than " + version
                         : "No active client version"
                       : label
                   }
@@ -477,7 +478,7 @@ function ComputerList({
                 </span>
               </span>
               {update && (
-                <span title="Client version differs from the active release">
+                <span title="Client version older than the active release">
                   <CircleArrowUp size={14} className="text-warning" />
                   <span className="sr-only">Update needed</span>
                 </span>
