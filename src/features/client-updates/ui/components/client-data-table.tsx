@@ -1,13 +1,15 @@
 "use client";
 
+import { Overview, DeviceList } from "./rollout";
+import { Settings, ImportRelease } from "./settings";
+import { Releases } from "./releases";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { versionSortKey } from "@/lib/version-sort-key";
+import { versionSchema } from "../../contract";
 import { PageHeading } from "@/components/page-heading";
 
-import { useMemo, useState } from "react";
-import {
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
-import { Upload, Github } from "lucide-react";
+import { useState } from "react";
+import { Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -22,22 +24,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-import {
-  clientColumns,
-  type ClientUpdateRow,
-} from "./client-table-columns";
 import { toast } from "sonner";
 import { uploadFile as uploadStoredFile } from "@/features/files/ui";
-import { VirtualTable } from "@/components/virtual-table";
-import { useActiveClientUpdate, useClientUpdatesPaginated, useCreateClientUpdate } from "../api";
-
-const PAGE_SIZE = 50;
-
-const formatDateTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleString("cs-CZ", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+import { useActiveClientUpdate, useClientUpdates, useRollout, useCreateClientUpdate } from "../api";
 
 export function ClientUpdatesTable() {
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
@@ -46,8 +35,13 @@ export function ClientUpdatesTable() {
   const [version, setVersion] = useState("");
   const [notes, setNotes] = useState("");
 
-  const query = useClientUpdatesPaginated({ initialNumItems: PAGE_SIZE });
-  const clientUpdates = query.results;
+  const api = useRollout();
+  const [tab, changeTab] = useState("releases"),
+    [filter, setFilter] = useState("all"),
+    [pilot, setPilot] = useState<string | null>(null);
+  const { progress, policy } = api;
+  const data = progress.data;
+  const versions = useClientUpdates();
   const activeUpdate = useActiveClientUpdate();
 
   const createUpdate = useCreateClientUpdate();
@@ -64,6 +58,10 @@ export function ClientUpdatesTable() {
       return;
     }
 
+    if (!versionSchema.safeParse(version).success)
+      return toast.error("Enter a version such as 2.5.3 or 2.5.3-rc.1");
+    if (!uploadFile.name.toLowerCase().endsWith(".msi") || uploadFile.size > 256 * 1048576)
+      return toast.error("Select an MSI up to 256 MB");
     setIsUploading(true);
 
     try {
@@ -89,92 +87,44 @@ export function ClientUpdatesTable() {
     }
   };
 
-  // Compare semantic versions
-  const compareSemver = (a: string, b: string): number => {
-    const normalize = (v: string) =>
-      v
-        .replace(/^v/i, "")
-        .split(/[.-]/)
-        .map((p) => parseInt(p, 10) || 0);
-    const partsA = normalize(a);
-    const partsB = normalize(b);
-    const maxLen = Math.max(partsA.length, partsB.length);
-
-    for (let i = 0; i < maxLen; i++) {
-      const numA = partsA[i] ?? 0;
-      const numB = partsB[i] ?? 0;
-      if (numA !== numB) return numA - numB;
-    }
-    return 0;
-  };
-
-  const rows: ClientUpdateRow[] = useMemo(() => {
-    if (!clientUpdates) return [];
-    return clientUpdates
-      .map((update) => ({
-        id: update._id,
-        version: update.version,
-        hash: update.hash,
-        byte_size: update.byte_size,
-        file_name: update.file_name ?? null,
-        mime_type: update.mime_type ?? null,
-        is_active: update.is_active,
-        notes: update.notes ?? null,
-        createdAtFormatted: formatDateTime(update._creationTime),
-      }))
-      .sort((a, b) => compareSemver(b.version, a.version));
-  }, [clientUpdates]);
-
-  const table = useReactTable<ClientUpdateRow>({
-    data: rows,
-    columns: clientColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (row) => row.id,
-  });
-
-  const activeVersion = activeUpdate
-    ? { version: activeUpdate.version }
-    : undefined;
-
+  const choices = (versions ?? [])
+    .filter(
+      (v) =>
+        !v.is_active &&
+        v.file_name?.toLowerCase().endsWith(".msi") &&
+        (!activeUpdate || v.version_sort_key > versionSortKey(activeUpdate.version)),
+    )
+    .sort((a, b) => (a.version_sort_key < b.version_sort_key ? 1 : -1))
+    .map((v) => ({ id: v._id, name: v.version }));
   return (
-    <div className="flex w-full flex-col gap-4 pb-10">
+    <div className="flex w-full min-w-0 flex-col gap-5 pb-10">
       <PageHeading
         title="Client versions"
-        description={
-          <>
-            Manage automatic updates for enrolled computers.
-            {activeVersion && (
-              <span className="block font-medium text-success">
-                Active version: {activeVersion.version}
-              </span>
-            )}
-          </>
-        }
+        description="Manage Windows releases and monitor installations."
       >
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild>
-            <a
-              href="https://github.com/fleetctrl/fleetctrl-client/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Github className="mr-2 h-4 w-4" />
-              GitHub Releases
-            </a>
-          </Button>
-          <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
+          <ImportRelease api={api} />
+          <Dialog
+            open={uploadDialogOpen}
+            onOpenChange={(open) => {
+              if (!isUploading) {
+                setUploadDialogOpen(open);
+                if (!open) resetForm();
+              }
+            }}
+          >
             <DialogTrigger asChild>
-              <Button>
-                <Upload className="mr-2 h-4 w-4" />
-                Upload Version
+              <Button variant="outline">
+                <Upload />
+                Upload MSI
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Upload Client Version</DialogTitle>
                 <DialogDescription>
-                  Upload a new FleetCtrl client binary. The hash will be
-                  calculated automatically for integrity verification.
+                  Upload a new FleetCtrl client MSI. The hash will be calculated automatically for
+                  integrity verification.
                 </DialogDescription>
               </DialogHeader>
               <div className="grid gap-4 py-4">
@@ -182,23 +132,22 @@ export function ClientUpdatesTable() {
                   <Label htmlFor="version">Version</Label>
                   <Input
                     id="version"
-                    placeholder="v0.4.1"
+                    placeholder="2.5.3"
                     value={version}
                     onChange={(e) => setVersion(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="file">Binary File</Label>
+                  <Label htmlFor="file">MSI package</Label>
                   <Input
                     id="file"
                     type="file"
-                    accept=".exe,.msi"
+                    accept=".msi"
                     onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
                   />
                   {uploadFile && (
                     <p className="text-sm text-muted-foreground">
-                      Selected: {uploadFile.name} (
-                      {(uploadFile.size / 1024 / 1024).toFixed(2)} MB)
+                      Selected: {uploadFile.name} ({(uploadFile.size / 1024 / 1024).toFixed(2)} MB)
                     </p>
                   )}
                 </div>
@@ -216,14 +165,15 @@ export function ClientUpdatesTable() {
               <div className="flex justify-end gap-2">
                 <Button
                   variant="outline"
-                  onClick={() => setUploadDialogOpen(false)}
+                  disabled={isUploading}
+                  onClick={() => {
+                    setUploadDialogOpen(false);
+                    resetForm();
+                  }}
                 >
                   Cancel
                 </Button>
-                <Button
-                  onClick={handleUpload}
-                  disabled={isUploading || !uploadFile || !version.trim()}
-                >
+                <Button onClick={handleUpload} disabled={isUploading || !uploadFile || !version.trim()}>
                   {isUploading ? "Uploading..." : "Upload"}
                 </Button>
               </div>
@@ -232,27 +182,50 @@ export function ClientUpdatesTable() {
         </div>
       </PageHeading>
 
-      <p className="rounded-sm border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground">
-        Clients report their version via{" "}
-        <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
-          X-Client-Version
-        </code>{" "}
-        header. When outdated, they receive update instructions via{" "}
-        <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
-          X-Client-Update
-        </code>{" "}
-        response header.
-      </p>
-
-      <VirtualTable
-        table={table}
-        ariaLabel="Client updates"
-        emptyMessage="No client versions uploaded yet. Upload one to enable automatic updates."
-        isInitialLoading={query.status === "LoadingFirstPage"}
-        isLoadingMore={query.status === "LoadingMore"}
-        hasMore={query.status === "CanLoadMore"}
-        onLoadMore={() => query.loadMore(PAGE_SIZE)}
-      />
+      {progress.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {progress.error.message}
+        </p>
+      )}
+      {data && (
+        <Overview
+          data={data}
+          stable={activeUpdate?.version}
+          control={api.control}
+          show={(key) => {
+            setFilter(key);
+            changeTab("devices");
+          }}
+        />
+      )}
+      <Settings api={api} versions={choices} pilot={pilot} setPilot={setPilot} />
+      <Tabs
+        value={data ? tab : "releases"}
+        onValueChange={(v) => {
+          changeTab(v);
+          setFilter("all");
+        }}
+      >
+        <TabsList>
+          <TabsTrigger value="releases">Releases {versions?.length ?? ""}</TabsTrigger>
+          <TabsTrigger value="devices" disabled={!data}>
+            Computers {data?.devices.length ?? ""}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="releases" className="mt-4">
+          <Releases
+            locked={!!policy}
+            candidate={data?.run?.updateId}
+            eligible={new Set(policy ? [] : choices.map((v) => v.id))}
+            start={setPilot}
+          />
+        </TabsContent>
+        {data && (
+          <TabsContent value="devices" className="mt-4">
+            <DeviceList key={data.version + filter} data={data} filter={filter} setFilter={setFilter} />
+          </TabsContent>
+        )}
+      </Tabs>
     </div>
   );
 }

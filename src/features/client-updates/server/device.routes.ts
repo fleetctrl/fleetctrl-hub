@@ -1,3 +1,6 @@
+import { reportSchema } from "../contract";
+import { offer, recordReport } from "./rollouts";
+import { versionSortKey } from "@/server/version-sort-key";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { streamFile } from "@/features/files/server";
@@ -18,12 +21,12 @@ export function clientUpdatesPublicRoutes(deps: AppDeps) {
  * active version through the `X-Client-Update` response header. Failures never block the request.
  */
 export function clientUpdateHeader(deps: AppDeps) {
-    return createMiddleware(async (c, next) => {
+    return createMiddleware<DeviceEnv>(async (c, next) => {
         const clientVersion = c.req.header("X-Client-Version");
         if (clientVersion) {
             try {
-                const activeVersion = await getActiveVersion(deps.db);
-                if (activeVersion && activeVersion.version !== clientVersion) {
+                const activeVersion = await offer(deps.db, c.var.computerId);
+                if (activeVersion && versionSortKey(activeVersion.version) > versionSortKey(clientVersion)) {
                     c.header(
                         "X-Client-Update",
                         JSON.stringify({
@@ -42,12 +45,22 @@ export function clientUpdateHeader(deps: AppDeps) {
 }
 
 export function clientUpdatesDeviceRoutes(deps: AppDeps) {
-    return new Hono<DeviceEnv>().get("/client/download/:versionId", async (c) => {
-        const version = await getVersionForDownload(deps.db, c.req.param("versionId"));
-        const response = version ? await streamFile(deps, version.fileId) : null;
-        if (!response) {
-            return c.json({ error: "Version not found" }, 404);
-        }
-        return response;
-    });
+    return new Hono<DeviceEnv>()
+        .post("/client/status", async (c) => {
+            const data = reportSchema.safeParse(await c.req.json().catch(() => null));
+            if (
+                !data.success ||
+                !(await recordReport(deps.db, c.var.computerId, data.data, c.req.header("X-Client-Version")))
+            )
+                return c.json({ error: "Invalid update report" }, 400);
+            return c.json({ status: "ok" });
+        })
+        .get("/client/download/:versionId", async (c) => {
+            const version = await getVersionForDownload(deps.db, c.req.param("versionId"));
+            const response = version ? await streamFile(deps, version.fileId) : null;
+            if (!response) {
+                return c.json({ error: "Version not found" }, 404);
+            }
+            return response;
+        });
 }

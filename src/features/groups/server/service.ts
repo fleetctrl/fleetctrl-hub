@@ -379,3 +379,9 @@ export async function membershipsOfComputer(db: Database, computerId: string) {
         dynamicGroupIds: dynamicRows.map((row) => row.groupId),
     };
 }
+
+export async function snapshotGroupMembers(db: Database, groupId: string, dynamic: boolean) {
+    const members = dynamic ? dynamicGroupMembers : computerGroupMembers;
+    const rows = await db.select({ id: members.computerId }).from(members).where(eq(members.groupId, groupId));
+    return new Set(rows.map(({ id }) => id));
+}

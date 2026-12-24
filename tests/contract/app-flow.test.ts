@@ -11,7 +11,7 @@ let cookie: string;
 let device: TestDevice;
 const admin = (method: string, path: string, body?: unknown) => adminRequest(server, cookie, method, path, body);
 
-async function upload(name: string, content: string, contentType = "application/octet-stream") {
+async function upload(name: string, content: string | Buffer<ArrayBuffer>, contentType = "application/octet-stream") {
     const response = await server.app.request("/admin/files", {
         method: "PUT",
         headers: { Cookie: cookie, Origin: TEST_SITE_URL, "Content-Type": contentType, "X-File-Name": encodeURIComponent(name) },
@@ -22,7 +22,7 @@ async function upload(name: string, content: string, contentType = "application/
     return { storageId: file.fileId, name: file.name, size: file.size, hash: file.sha256, type: file.contentType };
 }
 
-const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
+const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
 beforeAll(async () => {
     server = await createTestServer();
@@ -276,7 +276,12 @@ describe("win32 app delivery", () => {
 
 describe("client self-update", () => {
     test("outdated clients get X-Client-Update and can download the MSI", async () => {
-        const msi = "fake msi";
+        const msi = Buffer.alloc(1024);
+        msi.write("d0cf11e0a1b11ae1",0,"hex");
+        msi.writeUInt16LE(9,30);
+        msi.write("84100c0000000000c000000000000046",592,"hex");
+        const invalid = await upload("fake.msi","MZ");
+        expect((await admin("POST","/client-updates",{version:"9.9.9",storageId:invalid.storageId})).status).toBe(400);
         const file = await upload("FleetCtrl.msi", msi, "application/octet-stream");
         const id = (await admin("POST", "/client-updates", { version: "9.9.9", storageId: file.storageId, file_name: "FleetCtrl.msi" })).body;
         expect((await device.call("GET", "/tasks", { headers: { "X-Client-Version": "1.0.0" } })).headers.get("x-client-update")).toBeNull();
@@ -288,7 +293,7 @@ describe("client self-update", () => {
         expect((await admin("GET", "/client-updates/active")).body.hasInstaller).toBe(true);
         const installer = await getInstaller();
         expect(installer.headers.get("Content-Disposition")).toBe('attachment; filename="FleetCtrl.msi"');
-        expect(await installer.text()).toBe(msi);
+        expect(Buffer.from(await installer.arrayBuffer())).toEqual(msi);
 
         const response = await device.call("GET", "/tasks", { headers: { "X-Client-Version": "1.0.0" } });
         const header = JSON.parse(response.headers.get("x-client-update") ?? "null");
@@ -298,11 +303,27 @@ describe("client self-update", () => {
         expect(await (await server.app.request("/client/version")).json()).toEqual(header);
         const download = await device.call("GET", `/client/download/${header.id}`);
         expect(download.status).toBe(200);
-        expect(await download.text()).toBe(msi);
+        expect(Buffer.from(await download.arrayBuffer())).toEqual(msi);
         expect((await device.call("GET", "/client/download/unknown")).status).toBe(404);
 
-        const second = await upload("FleetCtrl2.msi", "v2");
-        const secondId = (await admin("POST", "/client-updates", { version: "10.0.0", storageId: second.storageId })).body;
+        const second = await upload("FleetCtrl2.msi", msi);
+        const secondId = (await admin("POST", "/client-updates", { version: "v10.0.0", storageId: second.storageId })).body;
+        const group = await admin("POST","/groups/static",{displayName:"Pilot",memberIds:[device.deviceId]});
+        const pilot = await admin("POST","/client-updates/rollout",{updateId:secondId,groupId:group.body.id,dynamic:false,automatic:false});
+        expect(pilot.status).toBe(200);
+        const offered = async (version:string) => (await device.call("GET","/tasks",{headers:{"X-Client-Version":version}})).headers.get("x-client-update");
+        expect(await offered("9.9.9")).toContain("10.0.0");
+        expect(await offered("11.0.0")).toBeNull();
+        expect(await (await server.app.request("/client/version")).json()).toEqual(header);
+        const report = await device.call("POST","/client/status",{body:{id:secondId+".msi",status:"failed",message:"blocked"}});
+        expect(report.status).toBe(200);
+        expect(await offered("9.9.9")).toBeNull();
+        const progress = await admin("GET","/client-updates/progress");
+        expect(progress.body.run.paused).toBe(true);
+        expect(progress.body.devices[0].message).toBe("blocked");
+        for (const action of ["resume","advance","stop"]) {
+            expect((await admin("POST","/client-updates/control",{id:pilot.body,wave:action==="stop"?1:0,action})).status).toBe(200);
+        }
         await admin("POST", `/client-updates/${secondId}/activate`);
         const versions = await admin("GET", "/client-updates?numItems=10");
         expect(versions.body.page.map((row: { version: string; is_active: boolean }) => [row.version, row.is_active]))
