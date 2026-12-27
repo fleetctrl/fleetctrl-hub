@@ -1,5 +1,6 @@
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { assertExists } from "@/features/files/server";
 import { computers } from "@/features/computers/server";
 import { computerGroups, dynamicComputerGroups, membershipsOfComputer } from "@/features/groups/server";
 import type { Database } from "@/server/db/client";
@@ -36,7 +37,6 @@ import {
 
 const APP_RELEASE_PREVIEW_LIMIT = 10;
 const APP_ASSIGNMENT_PREVIEW_LIMIT = 10;
-const RELEASE_RELATED_ROWS_LIMIT = 100;
 const REINSTALLABLE_STATUSES = new Set<InstallStatus>(["INSTALLED", "ERROR"]);
 
 const byCreation = <Row extends { createdAt: Date; id: string }>(a: Row, b: Row) =>
@@ -121,6 +121,7 @@ function toAppTableRow(app: AppRow, groups: { id: string; name: string }[], grou
     return {
         id: app.id,
         displayName: app.displayName,
+        iconFileId: app.iconFileId,
         createdAt: app.createdAt.getTime(),
         updatedAt: app.createdAt.getTime(),
         groups,
@@ -164,6 +165,7 @@ export async function getApp(db: Database, appId: string) {
     return {
         id: app.id,
         display_name: app.displayName,
+        iconFileId: app.iconFileId,
         description: app.description ?? undefined,
         publisher: app.publisher,
         auto_update: app.autoUpdate,
@@ -179,12 +181,28 @@ export async function getApp(db: Database, appId: string) {
     };
 }
 
+async function checkIcon(db: Database, id: string) {
+    const file = await assertExists(db, id);
+    if (file.contentType !== "image/png" || file.size > 256 * 1024 || !file.size) {
+        throw new DomainError("Invalid app icon");
+    }
+}
+
+export async function hasAppIcon(db: Database, appId: string, fileId: string) {
+    const [row] = await db.select({ id: apps.id }).from(apps).where(and(eq(apps.id, appId), eq(apps.iconFileId, fileId)));
+    return !!row;
+}
+
 export async function updateApp(
     db: Database,
     appId: string,
-    data: { display_name?: string; description?: string; publisher?: string },
+    data: { iconFileId?: string | null; display_name?: string; description?: string; publisher?: string },
 ) {
     const updates: Partial<typeof apps.$inferInsert> = {};
+    if (data.iconFileId !== undefined) {
+        if (data.iconFileId) await checkIcon(db, data.iconFileId);
+        updates.iconFileId = data.iconFileId;
+    }
     if (data.display_name !== undefined) updates.displayName = data.display_name;
     if (data.description !== undefined) updates.description = data.description;
     if (data.publisher !== undefined) updates.publisher = data.publisher;
@@ -236,7 +254,7 @@ export async function listReleasesPaginated(db: Database, appId: string, args: {
     ]);
 
     const of = <Row extends { releaseId: string; createdAt: Date; id: string }>(rows: Row[], releaseId: string) =>
-        rows.filter((row) => row.releaseId === releaseId).sort(byCreation).slice(0, RELEASE_RELATED_ROWS_LIMIT);
+        rows.filter((row) => row.releaseId === releaseId).sort(byCreation);
 
     return mapPage(result, (release) => {
         const computer_group_releases = of(staticRows.map((row) => ({ ...row.assignment, group: row.group })), release.id)
@@ -277,7 +295,7 @@ function releaseValues(input: { version?: string; type: ReleaseInput["type"]; un
 export async function createApp(
     db: Database,
     args: {
-        appInfo: { name: string; description?: string; publisher: string };
+        appInfo: { iconFileId?: string; name: string; description?: string; publisher: string };
         release: {
             type: ReleaseInput["type"];
             wingetId?: string;
@@ -296,10 +314,12 @@ export async function createApp(
     },
 ) {
     return db.transaction(async (tx) => {
+        if (args.appInfo.iconFileId) await checkIcon(tx, args.appInfo.iconFileId);
         const [app] = await tx
             .insert(apps)
             .values({
                 displayName: args.appInfo.name,
+                iconFileId: args.appInfo.iconFileId,
                 description: args.appInfo.description,
                 publisher: args.appInfo.publisher,
                 autoUpdate: args.release.autoUpdate,

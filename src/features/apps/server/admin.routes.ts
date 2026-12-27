@@ -1,12 +1,15 @@
 import { validate } from "@/server/http/validate";
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
-import { createAppSchema, paginationQuerySchema, releaseInputSchema, updateAppSchema } from "../contract";
+import { streamFile } from "@/features/files/server";
+import { previewAssignments } from "./assignments";
+import { assignmentsSchema, createAppSchema, paginationQuerySchema, releaseInputSchema, updateAppSchema } from "../contract";
 import {
     createApp,
     createRelease,
     deleteRelease,
     getApp,
+    hasAppIcon,
     getComputerAssignments,
     getInstallStatusSummary,
     listAppsTable,
@@ -23,6 +26,18 @@ import {
 export function appsAdminRoutes(deps: AppDeps) {
     const { db } = deps;
     return new Hono()
+        .post("/preview", validate("json", assignmentsSchema), async (c) =>
+            c.json(await previewAssignments(db, c.req.valid("json"))))
+        .get("/:id/icon/:fileId", async (c) => {
+            const { id, fileId } = c.req.param();
+            if (!(await hasAppIcon(db, id, fileId))) return c.notFound();
+            const file = await streamFile(deps, fileId);
+            if (!file) return c.notFound();
+            file.headers.set("Content-Type", "image/png");
+            file.headers.set("X-Content-Type-Options", "nosniff");
+            file.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+            return file;
+        })
         .get("/table", validate("query", paginationQuerySchema), async (c) =>
             c.json(await listAppsTablePaginated(db, c.req.valid("query"))))
         .get("/all", async (c) => c.json(await listAppsTable(db)))

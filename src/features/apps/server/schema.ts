@@ -19,7 +19,9 @@ export const apps = pgTable("apps", {
     description: text(),
     publisher: text().notNull(),
     autoUpdate: boolean().notNull(),
+    iconFileId: text().references(() => files.id, { onDelete: "restrict" }),
 }, (t) => [
+    index("apps_icon_file_idx").on(t.iconFileId),
     index("apps_display_name_idx").on(t.displayName),
     index("apps_created_at_idx").on(t.createdAt, t.id),
 ]);

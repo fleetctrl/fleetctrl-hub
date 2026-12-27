@@ -385,3 +385,11 @@ export async function snapshotGroupMembers(db: Database, groupId: string, dynami
     const rows = await db.select({ id: members.computerId }).from(members).where(eq(members.groupId, groupId));
     return new Set(rows.map(({ id }) => id));
 }
+
+/** One membership snapshot per group kind, without paging individual device lists. */
+export async function groupMemberPairs(db: Database, ids: string[], dynamic: boolean) {
+    if (!ids.length) return [];
+    const members = dynamic ? dynamicGroupMembers : computerGroupMembers;
+    return db.select({ groupId: members.groupId, computerId: members.computerId })
+        .from(members).where(inArray(members.groupId, ids));
+}

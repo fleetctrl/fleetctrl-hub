@@ -2,7 +2,7 @@
 
 import { PageHeading } from "@/components/page-heading";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   getCoreRowModel,
   useReactTable,
@@ -16,7 +16,7 @@ import {
   type AppsTableMeta,
 } from "./apps-table-columns";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { EditAppDialog } from "../detail/edit-app-dialog";
 import { useAppsPaginated } from "../../api";
 import { VirtualTable } from "@/components/virtual-table";
 
@@ -31,7 +31,7 @@ const PAGE_SIZE = 10;
 export function AppsTable() {
   const query = useAppsPaginated({ initialNumItems: PAGE_SIZE });
   const apps = query.results;
-  const router = useRouter();
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const appRows: AppRow[] = useMemo(() => {
     if (!apps) {
@@ -40,6 +40,7 @@ export function AppsTable() {
     return apps.map((app) => ({
       id: app.id,
       displayName: app.displayName,
+      iconFileId: app.iconFileId,
       groups: app.groups,
       groupsCount: app.groupsCount,
       installedCount: app.installedCount ?? 0,
@@ -48,17 +49,13 @@ export function AppsTable() {
     }));
   }, [apps]);
 
-  const openEditDialog = (appId: string) => {
-    router.push(`/apps/${appId}`);
-  };
-
   const table = useReactTable<AppRow>({
     data: appRows,
     columns: appsTableColumns,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.id,
     meta: {
-      onEdit: openEditDialog,
+      onEdit: setEditingId,
     } satisfies AppsTableMeta,
   });
 
@@ -81,6 +78,15 @@ export function AppsTable() {
         pinnedStartColumns={1}
         pinnedEndColumns={1}
       />
+      {editingId && (
+        <EditAppDialog
+          appId={editingId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingId(null);
+          }}
+        />
+      )}
     </div>
   );
 }

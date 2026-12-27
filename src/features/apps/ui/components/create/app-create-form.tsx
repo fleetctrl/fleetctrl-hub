@@ -1,1876 +1,651 @@
 "use client";
+
+import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
 import {
-  type FieldPath,
-  useFieldArray,
-  useForm,
-  type UseFormReturn,
-} from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import {
-  MultiStepForm,
-  MultiStepFormContextProvider,
-  MultiStepFormHeader,
-  MultiStepFormStep,
-  useMultiStepFormContext,
-} from "@/components/ui/kit/multistep-form";
-import { Stepper } from "@/components/ui/kit/stepper";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+  ArrowRight,
+  Check,
+  ClipboardCheck,
+  Eye,
+  Package,
+  Terminal,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Item, ItemContent } from "@/components/ui/item";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { type SyntheticEvent, useEffect, useState } from "react";
-import { Database, FileSearch, Pencil, Plus, Trash2 } from "lucide-react";
+import type { StoredFile } from "@/features/files/ui";
 import {
-  Dropzone,
-  DropzoneContent,
-  DropzoneEmptyState,
-} from "@/components/ui/shadcn-io/dropzone";
+  useCreateApp,
+  useCreateRelease,
+  useUpdateRelease,
+  type ReleaseRow,
+} from "../../api";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
-import { toast } from "sonner";
-import { useDynamicGroups, useStaticGroups } from "@/features/groups/ui";
-import { uploadFile } from "@/features/files/ui";
-import { useCreateApp } from "../../api";
-import {
-  detectionItemSchema,
-  assignmentTargetSchema,
-  createAppSchema,
+  invalidScript,
+  phases,
+  releaseDraft,
+  ruleValid,
+  scriptNames,
+  toRelease,
+  type Draft,
+  type Phase,
+  type Script,
 } from "../../schemas/create-app";
-import { useRouter } from "next/navigation";
+import { AppIcon, FileSlot } from "./upload";
+import { RuleList } from "./detection";
+import { Assignments } from "./assignments";
 
-const DEFAULT_DETECTION_VALUES: z.infer<typeof detectionItemSchema> = {
-  type: "file",
-  path: "",
-  fileType: "exists",
-  fileTypeValue: "",
-  registryKey: "",
-  registryType: "exists",
-  registryTypeValue: "",
+const tabs = [
+  { label: "App & package", short: "App", icon: Package },
+  { label: "Scripts", short: "Scripts", icon: Terminal },
+  { label: "Detection", short: "Detect", icon: Eye },
+  { label: "Assignments", short: "Groups", icon: Users },
+  { label: "Review", short: "Review", icon: ClipboardCheck },
+];
+const field = "grid min-w-0 gap-2 text-sm font-medium";
+const pair = "grid gap-4 sm:grid-cols-2";
+type Props = {
+  appId?: string;
+  auto?: boolean;
+  release?: ReleaseRow | null;
+  copies?: ReleaseRow[];
+  loading?: boolean;
+  onSaved?: () => void;
 };
 
-const DEFAULT_ASSIGNMENT_VALUE: z.infer<typeof assignmentTargetSchema> = {
-  groupId: "",
-  groupType: "static",
-  mode: "include",
-};
-
-const FormSchema = createAppSchema;
-type CreateAppFormValues = z.infer<typeof FormSchema>;
-type CreateAppFieldPath = FieldPath<CreateAppFormValues>;
-
-const useCreateAppFormContext = () =>
-  useMultiStepFormContext<typeof FormSchema>();
-
-function RequiredLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      {children}
-      <span className="align-super text-xs leading-none ml-0.5">*</span>
-    </>
-  );
-}
-
-const validateStepAndContinue = async (
-  e: SyntheticEvent,
-  form: UseFormReturn<CreateAppFormValues>,
-  nextStep: (e: SyntheticEvent) => void,
-  fields: CreateAppFieldPath[],
-) => {
-  e.preventDefault();
-
-  const isValid = await form.trigger(fields, { shouldFocus: true });
-  if (isValid) {
-    nextStep(e);
-  }
-};
-
-// Helper for dropzone preview
-const toDropzonePreview = (
-  file?: { name: string; size: number; type?: string | null } | null,
-): File[] | undefined => {
-  if (!file) {
-    return undefined;
-  }
-
-  const preview = new File([], file.name, {
-    type: file.type ?? "application/octet-stream",
-    lastModified: Date.now(),
-  });
-  Object.defineProperty(preview, "size", { value: file.size });
-  return [preview];
-};
-
-export function AppCreateForm() {
+export function AppCreateForm(props: Props) {
   const router = useRouter();
-  const createMutation = useCreateApp();
-
-  const form = useForm<CreateAppFormValues>({
-    resolver: zodResolver(FormSchema),
-    defaultValues: {
-      appInfo: {
-        name: "",
-        description: "",
-        publisher: "",
-      },
-      release: {
-        type: "winget",
-        wingetId: "",
-        installScript: "",
-        uninstallScript: "",
-        installBinary: undefined,
-        autoUpdate: false,
-        version: "",
-        uninstallPreviousVersion: false,
-        allowMultipleVersions: false,
-      },
-      requirement: {
-        requirementScriptBinary: undefined,
-        runAsSystem: false,
-      },
-      preScript: {
-        scriptBinary: undefined,
-        runAsSystem: false,
-        timeout: 60,
-        engine: "powershell",
-      },
-      postScript: {
-        scriptBinary: undefined,
-        runAsSystem: false,
-        timeout: 60,
-        engine: "powershell",
-      },
-      detection: {
-        detections: [],
-      },
-      assignment: {
-        installGroups: [],
-        uninstallGroups: [],
-      },
-    },
-    reValidateMode: "onBlur",
-    mode: "onBlur",
-  });
-
-  const onSubmit = async (data: CreateAppFormValues) => {
-    try {
-      const transformedData = {
-        ...data,
-        release: {
-          ...data.release,
-          installBinary: data.release.installBinary
-            ? {
-              ...data.release.installBinary,
-                storageId: data.release.installBinary.storageId,
-              type:
-                data.release.installBinary.type ?? "application/octet-stream",
-            }
-            : undefined,
-        },
-        requirement: data.requirement
-          ? {
-            ...data.requirement,
-            requirementScriptBinary: data.requirement.requirementScriptBinary
-              ? {
-                ...data.requirement.requirementScriptBinary,
-                storageId: data.requirement.requirementScriptBinary.storageId,
-                type:
-                  data.requirement.requirementScriptBinary.type ??
-                  "application/octet-stream",
-              }
-              : undefined,
-          }
-          : undefined,
-        preScript: data.preScript
-          ? {
-            ...data.preScript,
-            engine: "powershell" as const,
-            scriptBinary: data.preScript.scriptBinary
-              ? {
-                ...data.preScript.scriptBinary,
-                storageId: data.preScript.scriptBinary.storageId,
-                type:
-                  data.preScript.scriptBinary.type ??
-                  "application/octet-stream",
-              }
-              : undefined,
-          }
-          : undefined,
-        postScript: data.postScript
-          ? {
-            ...data.postScript,
-            engine: "powershell" as const,
-            scriptBinary: data.postScript.scriptBinary
-              ? {
-                ...data.postScript.scriptBinary,
-                storageId: data.postScript.scriptBinary.storageId,
-                type:
-                  data.postScript.scriptBinary.type ??
-                  "application/octet-stream",
-              }
-              : undefined,
-          }
-          : undefined,
-      };
-
-      await createMutation(transformedData);
-      toast.success("App created");
-      router.push("/apps");
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      console.error(message);
-      toast.error(`Error when creating app: ${message}`);
-    }
-  };
-
-  return (
-    <MultiStepForm schema={FormSchema} form={form} onSubmit={onSubmit}>
-      <MultiStepFormHeader
-        className={"flex w-full flex-col justify-center space-y-6 pb-5"}
-      >
-        <h2 className={"text-xl font-bold"}>Create new app</h2>
-        <MultiStepFormContextProvider>
-          {({ currentStepIndex }) => (
-            <Stepper
-              variant={"numbers"}
-              steps={
-                form.watch("release.type") === "winget"
-                  ? ["appInfo", "release", "requirement", "assignment"]
-                  : [
-                    "appInfo",
-                    "release",
-                    "requirement",
-                    "detection",
-                    "assignment",
-                  ]
-              }
-              currentStep={currentStepIndex}
-            />
-          )}
-        </MultiStepFormContextProvider>
-      </MultiStepFormHeader>
-      <MultiStepFormStep name="appInfo">
-        <AppInfoStep />
-      </MultiStepFormStep>
-      <MultiStepFormStep name="release">
-        <ReleaseStep />
-      </MultiStepFormStep>
-      <MultiStepFormStep name="requirement">
-        <RequirementStep />
-      </MultiStepFormStep>
-      {form.watch("release.type") !== "winget" && (
-        <MultiStepFormStep name="detection">
-          <DetectionStep />
-        </MultiStepFormStep>
-      )}
-      <MultiStepFormStep name="assignment">
-        <AssignmentStep />
-      </MultiStepFormStep>
-    </MultiStepForm>
+  const { appId, release, copies, auto, onSaved } = props;
+  const creating = !appId;
+  const [draft, setDraft] = useState(() => releaseDraft(release, auto));
+  const [name, setName] = useState("");
+  const [publisher, setPublisher] = useState("");
+  const [description, setDescription] = useState("");
+  const [icon, setIcon] = useState<{ file?: StoredFile; src?: string }>({});
+  const [step, setStep] = useState(0);
+  const [uploads, setUploads] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const fields = useRef<HTMLFieldSetElement>(null);
+  const createApp = useCreateApp(),
+    createRelease = useCreateRelease(),
+    updateRelease = useUpdateRelease();
+  const win = draft.type === "win32";
+  const kind = win ? "Win32" : "WinGet";
+  const version = draft.auto ? "Automatic updates" : draft.version;
+  const source = win ? draft.binary?.name : draft.wingetId;
+  const scripts = phases.filter(
+    (key) => draft.scripts[key].file || draft.scripts[key].legacy,
   );
-}
-
-function AppInfoStep() {
-  const { form, nextStep } = useCreateAppFormContext();
-  const handleNextStep = (e: SyntheticEvent) =>
-    void validateStepAndContinue(e, form, nextStep, [
-      "appInfo.name",
-      "appInfo.description",
-      "appInfo.publisher",
-    ]);
-
-  return (
-    <Item variant="outline">
-      <ItemContent className="p-2">
-        <Form {...form}>
-          <div className="space-y-8 w-full mx-auto py-10">
-            <FormField
-              control={form.control}
-              name="appInfo.name"
-              render={({ field, fieldState }) => (
-                <FormItem>
-                  <FormLabel>
-                    <RequiredLabel>Name</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="" type="text" {...field} />
-                  </FormControl>
-                  <FormMessage>{fieldState.error?.message}</FormMessage>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="appInfo.description"
-              render={({ field, fieldState }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder=""
-                      className="resize-none"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage>{fieldState.error?.message}</FormMessage>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="appInfo.publisher"
-              render={({ field, fieldState }) => (
-                <FormItem>
-                  <FormLabel>
-                    <RequiredLabel>Publisher</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="" type="text" {...field} />
-                  </FormControl>
-                  <FormMessage>{fieldState.error?.message}</FormMessage>
-                </FormItem>
-              )}
-            />
-
-            <div className="flex gap-3">
-              <Button onClick={handleNextStep}>
-                Next
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </ItemContent>
-    </Item>
-  );
-}
-
-function ReleaseStep() {
-  const { form, nextStep, prevStep } = useCreateAppFormContext();
-  const [type, setType] = useState(form.getValues("release").type);
-  const [autoUpdate, setAutoUpdate] = useState(
-    form.getValues("release").autoUpdate,
-  );
-  const watchedReleaseType = form.watch("release.type");
-  const watchedAutoUpdate = form.watch("release.autoUpdate");
-  const [isUploadingBinary, setIsUploadingBinary] = useState(false);
-
-
-  useEffect(() => {
-    setType(watchedReleaseType);
-    setAutoUpdate(watchedAutoUpdate);
-    form.clearErrors("release");
-  }, [form, watchedAutoUpdate, watchedReleaseType]);
-  useEffect(() => {
-    if (autoUpdate) {
-      form.setValue("release.allowMultipleVersions", false);
-      form.setValue("release.uninstallPreviousVersion", false);
-    }
-  }, [form, autoUpdate]);
-  useEffect(() => {
-    if (type === "win32") {
-      return;
-    }
-    form.setValue("release.installBinary", undefined);
-    form.setValue("release.uninstallPreviousVersion", false);
-
-    // Note: We are not explicitly deleting the previous file from storage here as creating logic is simpler.
-    // If needed, we could add a deleteFile mutation.
-  }, [form, type]);
-
-  const handleNextStep = (e: SyntheticEvent) =>
-    void validateStepAndContinue(e, form, nextStep, [
-      "release.type",
-      "release.wingetId",
-      "release.installBinary",
-      "release.installScript",
-      "release.uninstallScript",
-      "release.autoUpdate",
-      "release.uninstallPreviousVersion",
-      "release.version",
-      "release.allowMultipleVersions",
-    ]);
-
-  return (
-    <Item variant="outline">
-      <ItemContent className="p-2">
-        <Form {...form}>
-          <div className="space-y-8 w-full mx-auto py-10">
-            <FormField
-              control={form.control}
-              name="release.type"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    <RequiredLabel>Release type</RequiredLabel>
-                  </FormLabel>
-                  <Select
-                    onValueChange={field.onChange}
-                    defaultValue={field.value}
-                  >
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="winget">winget</SelectItem>
-                      <SelectItem value="win32">win32</SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.wingetId"
-              render={({ field }) => (
-                <FormItem
-                  className={cn("", {
-                    hidden: type !== "winget",
-                  })}
-                >
-                  <FormLabel>
-                    <RequiredLabel>Winget ID</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="" type="text" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.installBinary"
-              render={({ field }) => (
-                <FormItem className={cn("", { hidden: type !== "win32" })}>
-                  <FormLabel>
-                    <RequiredLabel>Install binary</RequiredLabel>
-                  </FormLabel>
-                  <Dropzone
-                    src={toDropzonePreview(field.value)}
-                    accept={{ "application/zip": [".zip"] }}
-                    maxFiles={1}
-                    maxSize={1024 * 1024 * 5000}
-                    minSize={1024}
-                    disabled={isUploadingBinary}
-                    onDrop={(files) => {
-                      const file = files.at(0);
-                      if (!file) {
-                        return;
-                      }
-                      setIsUploadingBinary(true);
-                      void (async () => {
-                        try {
-                          const uploaded = await uploadFile(file);
-                          form.setValue("release.installBinary", uploaded, {
-                            shouldDirty: true,
-                            shouldTouch: true,
-                            shouldValidate: true,
-                          });
-                          form.clearErrors("release.installBinary");
-                          toast.success("Installer uploaded");
-                        } catch (uploadError) {
-                          console.error(uploadError);
-                          toast.error(
-                            uploadError instanceof Error
-                              ? uploadError.message
-                              : "Unable to upload installer",
-                          );
-                        } finally {
-                          setIsUploadingBinary(false);
-                        }
-                      })();
-                    }}
-                    onError={(err) =>
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : "File rejected by dropzone",
-                      )
-                    }
-                  >
-                    <DropzoneEmptyState />
-                    <DropzoneContent />
-                  </Dropzone>
-                  {isUploadingBinary ? (
-                    <p className="text-xs text-muted-foreground">
-                      Uploading installer…
-                    </p>
-                  ) : null}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.installScript"
-              render={({ field }) => (
-                <FormItem
-                  className={cn("", {
-                    hidden: type !== "win32",
-                  })}
-                >
-                  <FormLabel>
-                    <RequiredLabel>Install script</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="" type="text" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.uninstallScript"
-              render={({ field }) => (
-                <FormItem
-                  className={cn("", {
-                    hidden: type !== "win32",
-                  })}
-                >
-                  <FormLabel>
-                    <RequiredLabel>Uninstall script</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="" type="" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.autoUpdate"
-              render={({ field }) => (
-                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                  <div className="space-y-0.5">
-                    <FormLabel>Auto updated</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.uninstallPreviousVersion"
-              render={({ field }) => (
-                <FormItem
-                  className={cn(
-                    "flex flex-row items-center justify-between rounded-lg border p-4",
-                    { hidden: type !== "win32" || autoUpdate },
-                  )}
-                >
-                  <div className="space-y-0.5">
-                    <FormLabel>Uninstall previous version</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="release.version"
-              render={({ field }) => (
-                <FormItem className={cn("", { hidden: autoUpdate })}>
-                  <FormLabel>
-                    <RequiredLabel>Version</RequiredLabel>
-                  </FormLabel>
-                  <FormControl>
-                    <Input placeholder="v1.0.0" type="text" {...field} />
-                  </FormControl>
-
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="flex gap-3">
-              <Button variant={"ghost"} onClick={prevStep}>
-                Back
-              </Button>
-              <Button
-                onClick={handleNextStep}
-                disabled={isUploadingBinary}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </ItemContent>
-    </Item>
-  );
-}
-
-function RequirementStep() {
-  const { form, nextStep, prevStep } = useCreateAppFormContext();
-  const [isUploadingRequirement, setIsUploadingRequirement] = useState(false);
-  const [isUploadingPreScript, setIsUploadingPreScript] = useState(false);
-  const [isUploadingPostScript, setIsUploadingPostScript] = useState(false);
-  const isUploading =
-    isUploadingRequirement || isUploadingPreScript || isUploadingPostScript;
-  const handleNextStep = (e: SyntheticEvent) =>
-    void validateStepAndContinue(e, form, nextStep, [
-      "requirement.requirementScriptBinary",
-      "requirement.timeout",
-      "requirement.runAsSystem",
-      "preScript.scriptBinary",
-      "preScript.timeout",
-      "preScript.runAsSystem",
-      "preScript.engine",
-      "postScript.scriptBinary",
-      "postScript.timeout",
-      "postScript.runAsSystem",
-      "postScript.engine",
-    ]);
-
-  return (
-    <Item variant="outline">
-      <ItemContent className="p-2">
-        <Form {...form}>
-          <div className="space-y-8 w-full mx-auto py-10">
-            <FormField
-              control={form.control}
-              name="requirement.requirementScriptBinary"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Requirement script</FormLabel>
-                  <Dropzone
-                    src={toDropzonePreview(field.value)}
-                    accept={{
-                      "text/plain": [".ps1"],
-                    }}
-                    maxFiles={1}
-                    maxSize={1024 * 1024 * 20}
-                    minSize={1}
-                    disabled={isUploadingRequirement}
-                    onError={(err) =>
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : "File rejected by dropzone",
-                      )
-                    }
-                    onDrop={(files) => {
-                      const file = files.at(0);
-                      if (!file) {
-                        return;
-                      }
-
-                      setIsUploadingRequirement(true);
-                      void (async () => {
-                        try {
-                          const uploaded = await uploadFile(file);
-                          field.onChange(uploaded);
-                          toast.success("Requirement script uploaded");
-                        } catch (uploadError) {
-                          console.error(uploadError);
-                          toast.error(
-                            uploadError instanceof Error
-                              ? uploadError.message
-                              : "Unable to upload requirement script",
-                          );
-                        } finally {
-                          setIsUploadingRequirement(false);
-                        }
-                      })();
-                    }}
-                  >
-                    <DropzoneEmptyState />
-                    <DropzoneContent />
-                  </Dropzone>
-                  {isUploadingRequirement ? (
-                    <p className="text-xs text-muted-foreground">
-                      Uploading requirement script…
-                    </p>
-                  ) : null}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {form.watch("requirement.requirementScriptBinary") && (
-              <FormField
-                control={form.control}
-                name="requirement.runAsSystem"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                    <div className="space-y-0.5">
-                      <FormLabel>Run as system</FormLabel>
-                    </div>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
-            )}
-
-            <div className="border-t pt-6 mt-6">
-              <h3 className="font-medium text-lg mb-4">Pre-Install Script</h3>
-              <FormField
-                control={form.control}
-                name="preScript.scriptBinary"
-                render={({ field }) => (
-                  <FormItem>
-                    <div className="flex items-center justify-between">
-                      <FormLabel>Script File</FormLabel>
-                      {field.value && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => {
-                            field.onChange(undefined);
-                            toast.success("Pre-Install script removed");
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4 mr-1" />
-                          Remove Script
-                        </Button>
-                      )}
-                    </div>
-                    <Dropzone
-                      src={toDropzonePreview(field.value)}
-                      accept={{ "text/plain": [".ps1"] }}
-                      maxFiles={1}
-                      maxSize={1024 * 1024 * 20}
-                      disabled={isUploadingPreScript}
-                      onDrop={(files) => {
-                        const file = files.at(0);
-                        if (!file) return;
-                        setIsUploadingPreScript(true);
-                        void (async () => {
-                          try {
-                            const uploaded = await uploadFile(file);
-                            field.onChange(uploaded);
-                            toast.success("Pre-Install script uploaded");
-                          } catch (err: unknown) {
-                            const message =
-                              err instanceof Error
-                                ? err.message
-                                : "Unknown error";
-                            toast.error(
-                              `Failed to upload pre-install script: ${message}`,
-                            );
-                            console.error(err);
-                          } finally {
-                            setIsUploadingPreScript(false);
-                          }
-                        })();
-                      }}
-                    >
-                      <DropzoneEmptyState />
-                      <DropzoneContent />
-                    </Dropzone>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="space-y-4 mt-4">
-                <FormField
-                  control={form.control}
-                  name="preScript.timeout"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Timeout (s)</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          {...field}
-                          value={field.value ?? 60}
-                          onChange={(e) =>
-                            field.onChange(parseInt(e.target.value))
-                          }
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="preScript.runAsSystem"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
-                      <div className="space-y-0.5">
-                        <FormLabel>Run as System</FormLabel>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value ?? false}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            </div>
-
-            <div className="border-t pt-6 mt-6">
-              <h3 className="font-medium text-lg mb-4">Post-Install Script</h3>
-              <FormField
-                control={form.control}
-                name="postScript.scriptBinary"
-                render={({ field }) => (
-                  <FormItem>
-                    <div className="flex items-center justify-between">
-                      <FormLabel>Script File</FormLabel>
-                      {field.value && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => {
-                            field.onChange(undefined);
-                            toast.success("Post-Install script removed");
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4 mr-1" />
-                          Remove Script
-                        </Button>
-                      )}
-                    </div>
-                    <Dropzone
-                      src={toDropzonePreview(field.value)}
-                      accept={{ "text/plain": [".ps1"] }}
-                      maxFiles={1}
-                      maxSize={1024 * 1024 * 20}
-                      disabled={isUploadingPostScript}
-                      onDrop={(files) => {
-                        const file = files.at(0);
-                        if (!file) return;
-                        setIsUploadingPostScript(true);
-                        void (async () => {
-                          try {
-                            const uploaded = await uploadFile(file);
-                            field.onChange(uploaded);
-                            toast.success("Post-Install script uploaded");
-                          } catch (err: unknown) {
-                            const message =
-                              err instanceof Error
-                                ? err.message
-                                : "Unknown error";
-                            toast.error(
-                              `Failed to upload post-install script: ${message}`,
-                            );
-                            console.error(err);
-                          } finally {
-                            setIsUploadingPostScript(false);
-                          }
-                        })();
-                      }}
-                    >
-                      <DropzoneEmptyState />
-                      <DropzoneContent />
-                    </Dropzone>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="space-y-4 mt-4">
-                <FormField
-                  control={form.control}
-                  name="postScript.timeout"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Timeout (s)</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          {...field}
-                          value={field.value ?? 60}
-                          onChange={(e) =>
-                            field.onChange(parseInt(e.target.value))
-                          }
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="postScript.runAsSystem"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
-                      <div className="space-y-0.5">
-                        <FormLabel>Run as System</FormLabel>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value ?? false}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <Button variant={"ghost"} onClick={prevStep}>
-                Back
-              </Button>
-              <Button
-                onClick={handleNextStep}
-                disabled={isUploading}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </ItemContent>
-    </Item>
-  );
-}
-
-function DetectionStep() {
-  const { form, nextStep, prevStep } = useCreateAppFormContext();
-
-  const handleNextStep = (e: SyntheticEvent) => {
-    if ((form.getValues("detection.detections") ?? []).length === 0) {
-      e.preventDefault();
-      form.setError("detection.detections", {
-        type: "manual",
-        message: "At least one detection is required",
-      });
-      toast.error("Add at least one detection before continuing");
-      return;
-    }
-
-    void validateStepAndContinue(e, form, nextStep, ["detection.detections"]);
-  };
-
-  return (
-    <Item variant="outline">
-      <ItemContent className="p-2">
-        <Form {...form}>
-          <div className="space-y-8 w-full mx-auto py-10">
-            <DetectionListForm form={form} />
-
-            <div className="flex gap-3">
-              <Button variant={"ghost"} onClick={prevStep}>
-                Back
-              </Button>
-              <Button onClick={handleNextStep}>
-                Next
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </ItemContent>
-    </Item>
-  );
-}
-
-function DetectionListForm({
-  form,
-}: {
-  form: UseFormReturn<z.infer<typeof FormSchema>>;
-}) {
-  const { fields, append, remove, update } = useFieldArray({
-    control: form.control,
-    name: "detection.detections",
-  });
-
-  const [open, setOpen] = useState(false);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-
-  const detections = form.watch("detection.detections") || [];
-
-  // Separate mini-form for popup (you can also share schema)
-  const popupForm = useForm<z.infer<typeof detectionItemSchema>>({
-    resolver: zodResolver(detectionItemSchema),
-    defaultValues: DEFAULT_DETECTION_VALUES,
-  });
-
-  const [type, setType] = useState(popupForm.watch("type"));
-  const [fileType, setFileType] = useState(popupForm.watch("fileType"));
-  const [registryType, setRegistryType] = useState(
-    popupForm.watch("registryType"),
-  );
-
-  const popupType = popupForm.watch("type");
-  const popupFileType = popupForm.watch("fileType");
-  const popupRegistryType = popupForm.watch("registryType");
-
-  useEffect(() => {
-    setType(popupType);
-    setFileType(popupFileType);
-    setRegistryType(popupRegistryType);
-    popupForm.clearErrors();
-  }, [popupForm, popupFileType, popupRegistryType, popupType]);
-
-  const handleSheetToggle = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!nextOpen) {
-      setEditingIndex(null);
-      popupForm.reset(DEFAULT_DETECTION_VALUES);
-    }
-  };
-
-  const handleCreateTrigger = () => {
-    setEditingIndex(null);
-    popupForm.reset(DEFAULT_DETECTION_VALUES);
-  };
-
-  const handleEditDetection = (index: number) => {
-    const detection = detections[index];
-    if (!detection) {
-      return;
-    }
-
-    setEditingIndex(index);
-    popupForm.reset({
-      type: detection.type,
-      path: detection.path ?? "",
-      fileType: detection.fileType ?? "exists",
-      fileTypeValue: detection.fileTypeValue ?? "",
-      registryKey: detection.registryKey ?? "",
-      registryType: detection.registryType ?? "exists",
-      registryTypeValue: detection.registryTypeValue ?? "",
-    });
-    setOpen(true);
-  };
-
-  const onSubmitDetection = popupForm.handleSubmit(
-    (values) => {
-      console.log("Adding detection:", values);
-      if (editingIndex !== null) {
-        update(editingIndex, values);
-      } else {
-        append(values);
-      }
-      form.clearErrors("detection.detections");
-
-      setEditingIndex(null);
-      popupForm.reset(DEFAULT_DETECTION_VALUES);
-      setOpen(false);
-    },
-    (errors) => {
-      console.error("Detection form validation failed:", errors);
-    },
-  );
-
-  const formatConditionLabel = (raw?: string | null) => {
-    if (!raw) {
-      return "—";
-    }
-
-    const labels = new Map([
-      ["version_equal", "="],
-      ["version_equal_or_higher", "≥"],
-      ["version_equal_or_lower", "≤"],
-      ["version_higher", ">"],
-      ["version_lower", "<"],
-      ["exists", "Exists"],
-      ["string", "String"],
-    ]);
-
-    return labels.get(raw) ?? raw.replaceAll("_", " ");
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* List */}
-      <div className="space-y-3">
-        {fields.length ? (
-          fields.map((field, index) => {
-            const detection = detections[index];
-            const isFile = detection?.type === "file";
-            const primaryValue = isFile
-              ? detection?.path
-              : detection?.registryKey;
-            const conditionLabel = isFile
-              ? detection?.fileType
-              : detection?.registryType;
-            const conditionValue = isFile
-              ? detection?.fileTypeValue
-              : detection?.registryTypeValue;
-            const formattedCondition = formatConditionLabel(conditionLabel);
-
-            return (
-              <div
-                key={field.id}
-                className="relative overflow-hidden rounded-sm border bg-muted/30"
-              >
-                <div className="space-y-3 px-4 py-3 pb-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      {isFile ? (
-                        <FileSearch className="h-4 w-4" />
-                      ) : (
-                        <Database className="h-4 w-4" />
-                      )}
-                      <Badge variant="secondary" className="capitalize">
-                        {detection?.type ?? "unknown"}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleEditDetection(index)}
-                        aria-label="Edit detection"
-                        className="text-muted-foreground transition-colors hover:text-primary hover:bg-primary/10"
-                      >
-                        <Pencil className="h-4 w-4" />
-                        <span className="sr-only">Edit detection</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => remove(index)}
-                        aria-label="Remove detection"
-                        className="text-muted-foreground transition-colors hover:text-destructive hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        <span className="sr-only">Remove detection</span>
-                      </Button>
-                    </div>
-                  </div>
-                  <p className="break-all text-base font-semibold">
-                    {primaryValue || "Not configured"}
-                  </p>
-                  <p className="text-sm capitalize text-muted-foreground">
-                    {isFile ? "File path" : "Registry key"}
-                  </p>
-                </div>
-                <div className="grid gap-4 border-t border-border/60 bg-background/80 px-4 py-3 text-sm sm:grid-cols-2">
-                  <div>
-                    <p className="text-muted-foreground">Condition</p>
-                    <p className="font-medium capitalize">
-                      {formattedCondition}
-                    </p>
-                  </div>
-                  {conditionValue && conditionLabel !== "exists" ? (
-                    <div>
-                      <p className="text-muted-foreground">
-                        {isFile ? "Expected value" : "Value"}
-                      </p>
-                      <p className="font-medium break-all">{conditionValue}</p>
-                    </div>
-                  ) : null}
-                  {isFile && !conditionValue && conditionLabel === "exists" ? (
-                    <div>
-                      <p className="text-muted-foreground">Mode</p>
-                      <p className="font-medium">Check for presence only</p>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })
-        ) : (
-          <div className="flex items-center justify-center rounded-sm border border-dashed border-border/60 bg-muted/20 p-6 text-sm text-muted-foreground">
-            No detections yet. Add one to get started.
-          </div>
-        )}
-        {form.formState.errors.detection?.detections?.message ? (
-          <p className="text-sm font-medium text-destructive">
-            {form.formState.errors.detection.detections.message}
-          </p>
-        ) : null}
-      </div>
-
-      {/* Flyout Trigger */}
-      <Sheet open={open} onOpenChange={handleSheetToggle}>
-        <SheetTrigger asChild>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleCreateTrigger}
-          >
-            Add detection
-          </Button>
-        </SheetTrigger>
-        <SheetContent className="sm:max-w-lg overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>
-              {editingIndex !== null ? "Edit detection" : "New detection"}
-            </SheetTitle>
-            <SheetDescription>
-              {editingIndex !== null
-                ? "Update the detection parameters below."
-                : "Define the detection parameters below."}
-            </SheetDescription>
-          </SheetHeader>
-
-          <Item>
-            <ItemContent className="p-2">
-              <Form {...popupForm}>
-                <form
-                  onSubmit={(e) => {
-                    e.stopPropagation();
-                    void onSubmitDetection(e);
-                  }}
-                  className="space-y-5 mt-5"
-                >
-                  <FormField
-                    control={popupForm.control}
-                    name="type"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          <RequiredLabel>Type</RequiredLabel>
-                        </FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          defaultValue={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="file">file</SelectItem>
-                            <SelectItem value="registry">registry</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={popupForm.control}
-                    name="path"
-                    render={({ field }) => (
-                      <FormItem
-                        className={cn({
-                          hidden: !(type === "file" || type === "registry"),
-                        })}
-                      >
-                        <FormLabel>
-                          <RequiredLabel>Path</RequiredLabel>
-                        </FormLabel>
-                        <FormControl>
-                          <Input placeholder="" type="text" {...field} />
-                        </FormControl>
-
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* File */}
-                  <FormField
-                    control={popupForm.control}
-                    name="fileType"
-                    render={({ field }) => (
-                      <FormItem className={cn({ hidden: type !== "file" })}>
-                        <FormLabel>
-                          <RequiredLabel>File type</RequiredLabel>
-                        </FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          defaultValue={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="exists">exists</SelectItem>
-                            <SelectItem value="version_equal">
-                              version equal
-                            </SelectItem>
-                            <SelectItem value="version_equal_or_higher">
-                              version equal or higher
-                            </SelectItem>
-                            <SelectItem value="version_equal_or_lower">
-                              version equal or lower
-                            </SelectItem>
-                            <SelectItem value="version_higher">
-                              version higher
-                            </SelectItem>
-                            <SelectItem value="version_lower">
-                              version lower
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={popupForm.control}
-                    name="fileTypeValue"
-                    render={({ field }) => (
-                      <FormItem
-                        className={cn({
-                          hidden:
-                            !(type === "file") || !(fileType !== "exists"),
-                        })}
-                      >
-                        <FormLabel>
-                          <RequiredLabel>Version</RequiredLabel>
-                        </FormLabel>
-                        <FormControl>
-                          <Input placeholder="" type="text" {...field} />
-                        </FormControl>
-
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* registry */}
-                  <FormField
-                    control={popupForm.control}
-                    name="registryKey"
-                    render={({ field }) => (
-                      <FormItem
-                        className={cn({
-                          hidden: !(type === "registry"),
-                        })}
-                      >
-                        <FormLabel>
-                          <RequiredLabel>Key</RequiredLabel>
-                        </FormLabel>
-                        <FormControl>
-                          <Input placeholder="" type="text" {...field} />
-                        </FormControl>
-
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={popupForm.control}
-                    name="registryType"
-                    render={({ field }) => (
-                      <FormItem className={cn({ hidden: type !== "registry" })}>
-                        <FormLabel>
-                          <RequiredLabel>Registry type</RequiredLabel>
-                        </FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          defaultValue={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="exists">exists</SelectItem>
-                            <SelectItem value="string">string</SelectItem>
-                            <SelectItem value="version_equal">
-                              version equal
-                            </SelectItem>
-                            <SelectItem value="version_equal_or_higher">
-                              version equal or higher
-                            </SelectItem>
-                            <SelectItem value="version_equal_or_lower">
-                              version equal or lower
-                            </SelectItem>
-                            <SelectItem value="version_higher">
-                              version higher
-                            </SelectItem>
-                            <SelectItem value="version_lower">
-                              version lower
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={popupForm.control}
-                    name="registryTypeValue"
-                    render={({ field }) => (
-                      <FormItem
-                        className={cn({
-                          hidden:
-                            !(type === "registry") ||
-                            !(registryType !== "exists"),
-                        })}
-                      >
-                        <FormLabel>
-                          <RequiredLabel>Value</RequiredLabel>
-                        </FormLabel>
-                        <FormControl>
-                          <Input placeholder="" type="text" {...field} />
-                        </FormControl>
-
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <SheetFooter className="">
-                    <div className="flex gap-3 justify-end">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setOpen(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void onSubmitDetection(e);
-                        }}
-                      >
-                        Save detection
-                      </Button>
-                    </div>
-                  </SheetFooter>
-                </form>
-              </Form>
-            </ItemContent>
-          </Item>
-        </SheetContent>
-      </Sheet>
-    </div>
-  );
-}
-
-function AssignmentStep() {
-  const { form, prevStep } = useCreateAppFormContext();
-  const {
-    fields: installFields,
-    append: appendInstall,
-    remove: removeInstall,
-    update: updateInstall,
-  } = useFieldArray({
-    control: form.control,
-    name: "assignment.installGroups",
-  });
-  const {
-    fields: uninstallFields,
-    append: appendUninstall,
-    remove: removeUninstall,
-    update: updateUninstall,
-  } = useFieldArray({
-    control: form.control,
-    name: "assignment.uninstallGroups",
-  });
-  const installValues = form.watch("assignment.installGroups");
-  const uninstallValues = form.watch("assignment.uninstallGroups");
-  const isSubmitting = form.formState.isSubmitting;
-
-  const staticGroups = useStaticGroups();
-  const dynamicGroups = useDynamicGroups();
-
-  const groups = [
-    ...(staticGroups || []).map((g) => ({
-      id: g.id,
-      displayName: g.displayName,
-      type: "static" as const,
-    })),
-    ...(dynamicGroups || []).map((g) => ({
-      id: g.id,
-      displayName: g.displayName,
-      type: "dynamic" as const,
-    })),
+  const steps = win ? [0, 1, 2, 3, 4] : [0, 1, 3, 4];
+  const issues = [
+    creating && name.trim().length < 2
+      ? "Enter an app name with at least two characters."
+      : creating && publisher.trim().length < 2
+        ? "Enter a publisher with at least two characters."
+        : !source?.trim()
+          ? win
+            ? "Upload an installer archive."
+            : "Enter the WinGet package ID."
+          : win && (!draft.install.trim() || !draft.uninstall.trim())
+            ? "Enter both installation commands."
+            : !version.trim()
+              ? "Enter a version or enable automatic updates."
+              : "",
+    scripts.some((key) => invalidScript(draft.scripts[key]))
+      ? "Replace or remove user scripts and check script timeouts."
+      : "",
+    win && (!draft.rules.length || !draft.rules.every(ruleValid))
+      ? "Add at least one valid detection rule and check existing rules."
+      : "",
   ];
-
-  const [sheetState, setSheetState] = useState<{
-    type: "install" | "uninstall";
-    index: number | null;
-  } | null>(null);
-  const sheetType = sheetState?.type ?? null;
-  const assignmentForm = useForm<z.infer<typeof assignmentTargetSchema>>({
-    resolver: zodResolver(assignmentTargetSchema),
-    defaultValues: DEFAULT_ASSIGNMENT_VALUE,
-  });
-  const isEditingAssignment = sheetState?.index !== null;
-
-  const closeSheet = () => {
-    setSheetState(null);
-    assignmentForm.reset(DEFAULT_ASSIGNMENT_VALUE);
-    assignmentForm.clearErrors();
-  };
-
-  const handleSheetChange = (open: boolean) => {
-    if (!open) {
-      closeSheet();
+  const firstIssue = issues.findIndex(Boolean);
+  const count = [
+    null,
+    scripts.length,
+    draft.rules.length,
+    draft.targets.length,
+    null,
+  ];
+  const title = step === 0 && !creating ? "Package" : tabs[step].label;
+  const submitLabel = creating
+    ? "Create app"
+    : release
+      ? "Save changes"
+      : "Create release";
+  const next =
+    step === 0 && !scripts.length
+      ? win
+        ? 2
+        : 3
+      : steps[steps.indexOf(step) + 1];
+  function patch(data: Partial<Draft>) {
+    setDraft((d) => ({ ...d, ...data }));
+  }
+  function changeScript(key: Phase, data: Partial<Script>) {
+    setDraft((d) => ({
+      ...d,
+      scripts: { ...d.scripts, [key]: { ...d.scripts[key], ...data } },
+    }));
+  }
+  function busy(active: boolean) {
+    setUploads((n) => n + (active ? 1 : -1));
+  }
+  function navigate(index: number) {
+    setStep(index);
+    if (!creating) {
+      fields.current?.scrollTo(0, 0);
+      return;
     }
-  };
-
-  const getGroupLabel = (id?: string | null) => {
-    if (!id) {
-      return "Unknown group";
+    if (container.current && container.current.getBoundingClientRect().top < 0)
+      container.current.scrollIntoView({ block: "start" });
+  }
+  async function save() {
+    if (saving || uploads) return;
+    if (firstIssue !== -1) {
+      setShowErrors(true);
+      navigate(firstIssue);
+      return;
     }
-
-    return groups.find((group) => group.id === id)?.displayName ?? id;
-  };
-
-  const handleSubmitAssignment = assignmentForm.handleSubmit(
-    (values) => {
-      console.log("Adding assignment:", values, "to", sheetType);
-      const skipIndex = sheetState?.index ?? null;
-
-      const isDuplicate = (
-        list: typeof installValues,
-        type: "install" | "uninstall",
-      ) =>
-        list?.some((entry: { groupId: string }, idx: number | null) => {
-          if (sheetState?.type === type && skipIndex === idx) {
-            return false;
-          }
-          return entry?.groupId === values.groupId;
+    setSaving(true);
+    try {
+      const data = toRelease(draft);
+      if (!appId) {
+        await createApp({
+          appInfo: {
+            name: name.trim(),
+            publisher: publisher.trim(),
+            description: description.trim(),
+            iconFileId: icon.file?.storageId,
+          },
+          release: {
+            type: data.type,
+            version: data.version,
+            wingetId: data.wingetId,
+            installBinary: data.installBinary,
+            installScript: data.installScript,
+            uninstallScript: data.uninstallScript,
+            autoUpdate: draft.auto,
+            uninstallPreviousVersion: data.uninstall_previous,
+            allowMultipleVersions: false,
+          },
+          requirement: data.requirements,
+          preScript: data.preScript,
+          postScript: data.postScript,
+          assignment: data.assignments,
+          detection: { detections: data.detections },
         });
-
-      const alreadyUsed =
-        isDuplicate(installValues, "install") ||
-        isDuplicate(uninstallValues, "uninstall");
-
-      if (alreadyUsed) {
-        assignmentForm.setError("groupId", {
-          message: "This group is already assigned.",
-        });
-        return;
+        toast.success("App created");
+        router.push("/apps");
+      } else {
+        if (release) await updateRelease({ id: release.id, data });
+        else await createRelease({ appId, ...data });
+        toast.success(release ? "Release updated" : "Release created");
+        onSaved?.();
       }
-
-      if (sheetType === "install") {
-        if (sheetState && sheetState?.index !== null) {
-          updateInstall(sheetState.index, values);
-        } else {
-          appendInstall(values);
-        }
-      } else if (sheetType === "uninstall") {
-        if (sheetState && sheetState?.index !== null) {
-          updateUninstall(sheetState.index, values);
-        } else {
-          appendUninstall(values);
-        }
-      }
-
-      closeSheet();
-    },
-    (errors) => {
-      console.error("Assignment form validation failed:", errors);
-    },
-  );
-
-  const openSheet = (type: "install" | "uninstall", index: number | null) => {
-    assignmentForm.clearErrors();
-    if (index !== null) {
-      const source =
-        type === "install" ? installValues?.[index] : uninstallValues?.[index];
-      assignmentForm.reset(source ?? DEFAULT_ASSIGNMENT_VALUE);
-    } else {
-      assignmentForm.reset(DEFAULT_ASSIGNMENT_VALUE);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to save changes");
+      setSaving(false);
     }
-
-    setSheetState({ type, index });
-  };
-
-  const renderGroupCard = (
-    type: "install" | "uninstall",
-    fields: typeof installFields,
-    values: typeof installValues,
-  ) => {
-    const title = type === "install" ? "Install" : "Uninstall";
-    const description =
-      type === "install"
-        ? "Pick the device groups that should receive this app."
-        : "Pick the groups where the app should be removed.";
-    const handleRemove = type === "install" ? removeInstall : removeUninstall;
-
-    return (
-      <section className="overflow-hidden rounded-sm border bg-card">
-        <div className="space-y-1 border-b px-4 py-3">
-          <h3 className="text-sm font-medium">{title}</h3>
-          <p className="text-xs text-muted-foreground">{description}</p>
-        </div>
-        <div className="space-y-4 p-4">
-          {fields.length ? (
-            fields.map((field, index) => {
-              const currentMode = values?.[index]?.mode ?? "include";
-              const groupId = values?.[index]?.groupId;
-              const label = getGroupLabel(groupId);
-
-              return (
-                <div
-                  key={field.id}
-                  className="rounded-sm border border-border/70 bg-muted/20 p-4 space-y-2"
+  }
+  return (
+    <div
+      ref={container}
+      className={
+        creating
+          ? "w-full max-w-5xl min-w-0 scroll-mt-20"
+          : "flex min-h-0 flex-col"
+      }
+    >
+      {creating && (
+        <h1 className="mb-5 text-2xl font-semibold tracking-tight">New app</h1>
+      )}
+      <div
+        className={
+          creating
+            ? "grid min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm lg:grid-cols-[210px_minmax(0,1fr)]"
+            : "flex min-h-0 flex-col"
+        }
+      >
+        <nav
+          aria-label="App configuration"
+          className={cn(
+            "flex min-w-0 shrink-0 gap-1 border-b bg-muted/50 p-1.5",
+            creating &&
+              "lg:row-span-2 lg:block lg:border-r lg:border-b-0 lg:p-3",
+          )}
+        >
+          {creating && (
+            <div className="mx-1 mb-4 hidden items-center gap-2 border-b pt-2 pb-5 lg:flex">
+              <AppIcon src={icon.src} />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium">
+                  {name || "Untitled app"}
+                </div>
+                <div className="truncate font-mono text-xs text-muted-foreground">
+                  {kind} · {draft.auto ? "Auto" : draft.version || "No version"}
+                </div>
+              </div>
+            </div>
+          )}
+          {steps.map((i) => {
+            const t = tabs[i];
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-current={i === step ? "step" : undefined}
+                disabled={saving}
+                onClick={() => navigate(i)}
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md py-2 text-[11px] font-medium hover:bg-accent",
+                  creating
+                    ? "lg:mb-1 lg:w-full lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-3 lg:text-sm"
+                    : "sm:flex-row sm:gap-2 sm:text-sm",
+                  i === step && "bg-accent text-accent-foreground",
+                )}
+              >
+                <t.icon size={16} />
+                <span className={creating ? "lg:hidden" : "sm:hidden"}>
+                  {!creating && i === 0 ? "Package" : t.short}
+                </span>
+                <span
+                  className={creating ? "hidden lg:inline" : "hidden sm:inline"}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs uppercase text-muted-foreground">
-                      <span>Group</span>
-                      <Badge
-                        variant={
-                          currentMode === "exclude" ? "destructive" : "default"
+                  {!creating && i === 0 ? "Package" : t.label}
+                </span>
+                {creating && (
+                  <span className="ml-auto hidden font-mono text-xs lg:inline">
+                    {(showErrors || step === 4) && issues[i] ? (
+                      <span className="text-warning">!</span>
+                    ) : i === 0 && !issues[0] ? (
+                      <Check size={14} className="text-success" />
+                    ) : (
+                      count[i] || ""
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+        <fieldset
+          disabled={saving}
+          ref={fields}
+          className={cn(
+            "min-w-0 p-4",
+            creating
+              ? "sm:p-7 lg:min-h-[470px]"
+              : "h-[min(500px,65dvh)] min-h-0 overflow-y-auto overscroll-contain sm:p-6",
+          )}
+        >
+          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+          <p className="mt-1 mb-5 text-sm text-muted-foreground">
+            {
+              [
+                "Choose how Windows devices install this app.",
+                "Optional PowerShell scripts run as SYSTEM on the target device.",
+                "Check files and registry keys to detect an installed app.",
+                "Choose which groups receive this app.",
+                "Check the package and group actions before saving.",
+              ][step]
+            }
+          </p>
+          <div hidden={step !== 0} className="space-y-4">
+            {!release && appId && !!copies?.length && (
+              <label className={field}>
+                Copy settings from
+                <select
+                  disabled={!!uploads || props.loading}
+                  className="rounded-md border bg-background p-2"
+                  value=""
+                  onChange={(e) => {
+                    const copy = copies.find((c) => c.id === e.target.value);
+                    if (copy)
+                      setDraft({
+                        ...releaseDraft(copy, auto),
+                        disabled: false,
+                        version: draft.version,
+                      });
+                  }}
+                >
+                  <option value="" disabled>
+                    {props.loading ? "Loading…" : "Choose release"}
+                  </option>
+                  {copies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.version} · {c.installer_type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="flex gap-1 rounded-lg bg-muted p-1">
+              {(["winget", "win32"] as const).map((type) => (
+                <Button
+                  key={type}
+                  className="flex-1"
+                  variant={draft.type === type ? "outline" : "ghost"}
+                  disabled={!!uploads}
+                  aria-pressed={draft.type === type}
+                  onClick={() => patch({ type })}
+                >
+                  {type === "winget" ? (
+                    <>
+                      <Terminal />
+                      WinGet
+                    </>
+                  ) : (
+                    <>
+                      <Package />
+                      Win32 · ZIP
+                    </>
+                  )}
+                </Button>
+              ))}
+            </div>
+            {creating && (
+              <>
+                <div className={pair}>
+                  <label className={field}>
+                    App name
+                    <Input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Visual Studio Code"
+                    />
+                  </label>
+                  <label className={field}>
+                    Publisher
+                    <Input
+                      value={publisher}
+                      onChange={(e) => setPublisher(e.target.value)}
+                      placeholder="Microsoft"
+                    />
+                  </label>
+                </div>
+                <FileSlot
+                  kind="icon"
+                  label="App icon · Optional"
+                  {...icon}
+                  onBusy={busy}
+                  onChange={(file, src) => setIcon({ file, src })}
+                />
+              </>
+            )}
+            {win ? (
+              <>
+                <div className="space-y-2">
+                  <h3 className="text-sm font-medium">Installer archive</h3>
+                  <FileSlot
+                    kind="zip"
+                    label="Installer archive"
+                    file={draft.binary}
+                    onBusy={busy}
+                    onChange={(binary) => patch({ binary })}
+                  />
+                </div>
+                <div className={pair}>
+                  <label className={field}>
+                    Install command
+                    <Input
+                      className="font-mono"
+                      value={draft.install}
+                      onChange={(e) => patch({ install: e.target.value })}
+                      placeholder="setup.exe /silent"
+                    />
+                  </label>
+                  <label className={field}>
+                    Uninstall command
+                    <Input
+                      className="font-mono"
+                      value={draft.uninstall}
+                      onChange={(e) => patch({ uninstall: e.target.value })}
+                      placeholder="uninstall.exe /silent"
+                    />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <label className={field}>
+                WinGet package ID
+                <Input
+                  className="font-mono"
+                  placeholder="Microsoft.VisualStudioCode"
+                  value={draft.wingetId}
+                  onChange={(e) => patch({ wingetId: e.target.value })}
+                />
+              </label>
+            )}
+            {creating ? (
+              <label className="flex items-center gap-3 text-sm">
+                <Switch
+                  checked={draft.auto}
+                  onCheckedChange={(v) => patch({ auto: v })}
+                />
+                Automatic updates
+              </label>
+            ) : (
+              <label className="flex items-center gap-3 text-sm">
+                <Switch
+                  checked={draft.disabled}
+                  onCheckedChange={(disabled) => patch({ disabled })}
+                />
+                Disable release
+              </label>
+            )}
+            {!draft.auto && (
+              <label className={field}>
+                Version
+                <Input
+                  value={draft.version}
+                  onChange={(e) => patch({ version: e.target.value })}
+                  placeholder="1.0.0"
+                />
+              </label>
+            )}
+            {win && !draft.auto && (
+              <label className="flex items-center gap-3 text-sm">
+                <Switch
+                  checked={draft.uninstallPrevious}
+                  onCheckedChange={(v) => patch({ uninstallPrevious: v })}
+                />
+                Uninstall previous version
+              </label>
+            )}
+            {creating && (
+              <details>
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  Description · Optional
+                </summary>
+                <Textarea
+                  className="mt-2"
+                  aria-label="Description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </details>
+            )}
+          </div>
+          <div hidden={step !== 1} className="space-y-4">
+            {phases.map((key) => {
+              const s = draft.scripts[key];
+              return (
+                <div key={key} className="space-y-2">
+                  <FileSlot
+                    kind="script"
+                    label={scriptNames[key]}
+                    file={s.file}
+                    onBusy={busy}
+                    onChange={(file) =>
+                      changeScript(key, {
+                        file,
+                        legacy: false,
+                        timeout: s.timeout || 60,
+                      })
+                    }
+                  />
+                  {s.legacy && (
+                    <p className="text-sm text-destructive">
+                      This user script blocks installation. Replace or remove
+                      it.
+                      {!s.file && (
+                        <Button
+                          variant="link"
+                          onClick={() => changeScript(key, { legacy: false })}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </p>
+                  )}
+                  {s.file && (
+                    <label className="flex items-center justify-end gap-3 text-xs text-muted-foreground">
+                      Timeout (seconds)
+                      <Input
+                        type="number"
+                        min={1}
+                        className="h-8 w-24"
+                        value={s.timeout || ""}
+                        onChange={(e) =>
+                          changeScript(key, { timeout: Number(e.target.value) })
                         }
-                        className="capitalize"
-                      >
-                        {currentMode}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => openSheet(type, index)}
-                        aria-label="Edit assignment"
-                        className="text-muted-foreground hover:text-primary hover:bg-primary/10"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleRemove(index)}
-                        aria-label="Remove assignment"
-                        className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="font-medium">{label}</p>
-                    <p className="text-xs text-muted-foreground">{groupId}</p>
-                  </div>
+                      />
+                    </label>
+                  )}
                 </div>
               );
-            })
-          ) : (
-            <div className="rounded-sm border border-dashed border-border/60 bg-background/60 p-4 text-sm text-muted-foreground">
-              No groups added yet.
+            })}
+          </div>
+          {step === 2 && (
+            <RuleList
+              rules={draft.rules}
+              onChange={(rules) => patch({ rules })}
+            />
+          )}
+          {step === 3 && (
+            <Assignments
+              targets={draft.targets}
+              onChange={(targets) => patch({ targets })}
+            />
+          )}
+          {step === 4 && (
+            <div className="space-y-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <AppIcon src={icon.src} />
+                <div className="min-w-0 wrap-anywhere">
+                  <div className="font-medium">
+                    {creating ? name || "Untitled app" : kind + " release"}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {[
+                      creating && publisher,
+                      version,
+                      draft.disabled && "Disabled",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </div>
+              </div>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm wrap-anywhere">
+                {description && (
+                  <>
+                    <dt>Description</dt>
+                    <dd>{description}</dd>
+                  </>
+                )}
+                <dt>{kind}</dt>
+                <dd className="font-mono">{source || "—"}</dd>
+                {win && (
+                  <>
+                    <dt>Install</dt>
+                    <dd className="font-mono">{draft.install}</dd>
+                    <dt>Uninstall</dt>
+                    <dd className="font-mono">{draft.uninstall}</dd>
+                    {draft.uninstallPrevious && !draft.auto && (
+                      <>
+                        <dt>Previous version</dt>
+                        <dd>Uninstall</dd>
+                      </>
+                    )}
+                  </>
+                )}
+              </dl>
+              {scripts.length > 0 && (
+                <div className="space-y-2 text-sm">
+                  <h3 className="font-medium">Scripts · SYSTEM</h3>
+                  {scripts.map((key) => (
+                    <div
+                      key={key}
+                      className="flex flex-wrap justify-between gap-2"
+                    >
+                      {scriptNames[key]}
+                      <span className="font-mono text-xs wrap-anywhere">
+                        {draft.scripts[key].legacy
+                          ? "User script — replace before saving"
+                          : draft.scripts[key].file?.name +
+                            " · " +
+                            draft.scripts[key].timeout +
+                            "s"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {win && <RuleList rules={draft.rules} />}
+              <Assignments targets={draft.targets} />
             </div>
           )}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => openSheet(type, null)}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Add group
-          </Button>
+          {((step === 4 && firstIssue >= 0) ||
+            (showErrors && issues[step])) && (
+            <p className="mt-4 text-sm text-destructive" role="alert">
+              {issues[step === 4 ? firstIssue : step]}
+            </p>
+          )}
+        </fieldset>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t p-4 sm:px-6">
+          {uploads > 0 && (
+            <span className="mr-auto text-sm text-muted-foreground">
+              Uploading…
+            </span>
+          )}
+          {step !== 0 && (
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() =>
+                navigate(
+                  step === (win ? 2 : 3) && !scripts.length
+                    ? 0
+                    : steps[steps.indexOf(step) - 1],
+                )
+              }
+            >
+              Back
+            </Button>
+          )}
+          {step === 4 ? (
+            <Button disabled={saving || !!uploads} onClick={() => void save()}>
+              {saving
+                ? "Saving…"
+                : firstIssue !== -1
+                  ? "Fix missing fields"
+                  : submitLabel}
+            </Button>
+          ) : (
+            <Button onClick={() => navigate(next)}>
+              {next === 4 ? "Review" : next === 3 ? "Assignments" : "Continue"}
+              <ArrowRight />
+            </Button>
+          )}
         </div>
-      </section>
-    );
-  };
-
-  return (
-    <Item variant="outline">
-      <ItemContent className="p-2">
-        <Form {...form}>
-          <div className="space-y-8 w-full mx-auto py-10">
-            <div className="space-y-2">
-              <h3 className="text-lg font-semibold">Assignments</h3>
-              <p className="text-sm text-muted-foreground">
-                Just like Intune, decide who should get the app and who should
-                have it removed. Each group can be marked as include or exclude.
-              </p>
-            </div>
-            <div className="space-y-6">
-              {renderGroupCard("install", installFields, installValues)}
-              {renderGroupCard("uninstall", uninstallFields, uninstallValues)}
-            </div>
-            <div className="flex gap-3">
-              <Button variant={"ghost"} type="button" onClick={prevStep}>
-                Back
-              </Button>
-              <Button type={"submit"} disabled={isSubmitting}>
-                {isSubmitting ? "Saving..." : "Create app"}
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </ItemContent>
-      <Sheet open={sheetType !== null} onOpenChange={handleSheetChange}>
-        <SheetContent className="sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>
-              {sheetType === "install"
-                ? isEditingAssignment
-                  ? "Edit install group"
-                  : "Add install group"
-                : isEditingAssignment
-                  ? "Edit uninstall group"
-                  : "Add uninstall group"}
-            </SheetTitle>
-            <SheetDescription>
-              Choose a group from your directory and decide whether to include
-              or exclude it.
-            </SheetDescription>
-          </SheetHeader>
-          <Item>
-            <ItemContent className="p-2">
-              <Form {...assignmentForm}>
-                <form
-                  onSubmit={(e) => {
-                    e.stopPropagation();
-                    void handleSubmitAssignment(e);
-                  }}
-                  className="mt-5 space-y-5"
-                >
-                  <FormField
-                    control={assignmentForm.control}
-                    name="groupId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          <RequiredLabel>Group</RequiredLabel>
-                        </FormLabel>
-                        <Select
-                          onValueChange={(val) => {
-                            field.onChange(val);
-                            const selectedGroup = groups.find(
-                              (g) => g.id === val,
-                            );
-                            if (selectedGroup) {
-                              assignmentForm.setValue(
-                                "groupType",
-                                selectedGroup.type,
-                              );
-                            }
-                          }}
-                          value={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select group" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {groups.map((group) => (
-                              <SelectItem key={group.id} value={group.id}>
-                                <span className="flex items-center gap-2">
-                                  {group.displayName}
-                                  <span
-                                    className={`rounded-sm px-1.5 py-0.5 text-xs ${group.type === "dynamic" ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}
-                                  >
-                                    {group.type}
-                                  </span>
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={assignmentForm.control}
-                    name="mode"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          <RequiredLabel>Mode</RequiredLabel>
-                        </FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select mode" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="include">Include</SelectItem>
-                            <SelectItem value="exclude">Exclude</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <SheetFooter>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => closeSheet()}
-                      >
-                        Close
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void handleSubmitAssignment(e);
-                        }}
-                      >
-                        {isEditingAssignment ? "Save changes" : "Add"}
-                      </Button>
-                    </div>
-                  </SheetFooter>
-                </form>
-              </Form>
-            </ItemContent>
-          </Item>
-        </SheetContent>
-      </Sheet>
-    </Item>
+      </div>
+    </div>
   );
 }

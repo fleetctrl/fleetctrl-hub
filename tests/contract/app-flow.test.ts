@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { tasks as taskTable } from "@/server/db/schema";
+import { eq } from "drizzle-orm";
+import { releaseScripts, tasks as taskTable } from "@/server/db/schema";
 import { TestDevice } from "@/server/testing/device";
 import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
@@ -189,11 +190,27 @@ describe("win32 app delivery", () => {
                 requirements: [{ id: expect.any(String), script_name: "req.ps1", timeout_seconds: 30, run_as_system: true, hash: sha256(requirementScript) }],
                 scripts: [{
                     _id: expect.any(String), _creationTime: expect.any(Number), release_id: releaseId, phase: "pre",
-                    engine: "powershell", timeout_seconds: 60, run_as_system: false, script_name: "pre.ps1",
+                    engine: "powershell", timeout_seconds: 60, run_as_system: true, script_name: "pre.ps1",
                     storage_id: expect.any(String), hash: sha256(preScript), byte_size: preScript.length,
                 }],
             }],
         }]);
+    });
+
+    test("icons are private to the dashboard and can be replaced or removed", async () => {
+        const path = `/apps/${appId}`;
+        const png = await upload("app.png", "thumbnail", "image/png");
+        expect((await admin("PATCH", path, { iconFileId: installerFileId })).status).toBe(400);
+        expect((await admin("PATCH", path, { iconFileId: png.storageId })).status).toBe(200);
+        expect((await admin("GET", path)).body.iconFileId).toBe(png.storageId);
+        const iconPath = `/admin${path}/icon/${png.storageId}`;
+        const read = () => server.app.request(iconPath, { headers: { Cookie: cookie } });
+        expect((await server.app.request(iconPath)).status).toBe(401);
+        const icon = await read();
+        expect(icon.headers.get("content-type")).toBe("image/png");
+        expect(await icon.text()).toBe("thumbnail");
+        expect((await admin("PATCH", path, { iconFileId: null })).status).toBe(200);
+        expect((await read()).status).toBe(404);
     });
 
     test("Fleet lists the assigned app before the first status report", async () => {
@@ -245,6 +262,42 @@ describe("win32 app delivery", () => {
         })]);
         const table = await admin("GET", "/apps/table?numItems=10");
         expect(table.body.page[0]).toEqual(expect.objectContaining({ id: appId, installedCount: 1, groupsCount: 1, groups: [{ id: expect.any(String), name: "Office" }] }));
+    });
+
+    test("legacy user scripts stay flagged and cannot be promoted by editing or copying", async () => {
+        await server.db.update(releaseScripts).set({ runAsSystem: false }).where(eq(releaseScripts.releaseId, releaseId));
+        const assigned = async () => (await (await device.call("GET", "/apps/assigned")).json()).apps[0].releases[0];
+        const [legacy] = (await assigned()).scripts;
+        expect(legacy.run_as_system).toBe(false);
+        const input = {
+            type: "win32", version: "1.2.3", uninstall_previous: false,
+            installBinary: { storageId: installerFileId, name: "installer.zip", size: 0, hash: "x", type: "application/zip" },
+            detections: [], assignments: { installGroups: [], uninstallGroups: [] },
+            postScript: {
+                engine: "powershell", runAsSystem: true,
+                scriptBinary: { storageId: legacy.storage_id, name: "legacy.ps1", size: 0, hash: "x", type: "text/plain" },
+            },
+        };
+        const edit = (body: unknown) => admin("PATCH", `/apps/releases/${releaseId}`, body);
+        expect((await edit(input)).status).toBe(400);
+        expect((await admin("POST", `/apps/${appId}/releases`, { ...input, version: "2.0.0" })).status).toBe(400);
+        expect((await assigned()).scripts).toEqual([legacy]);
+
+        const replacement = await upload("replacement.ps1", "Write-Host replacement");
+        const updated = { ...input, postScript: { engine: "powershell", scriptBinary: replacement } };
+        expect((await edit({ ...input, postScript: { ...updated.postScript, runAsSystem: false } })).status).toBe(400);
+        expect((await edit({ ...input, requirements: { requirementScriptBinary: replacement, runAsSystem: false }, postScript: null })).status).toBe(400);
+        const page = await admin("GET", `/apps/${appId}/releases?numItems=10`);
+        const groupId = page.body.page[0].computer_group_releases[0].group_id;
+        expect((await edit({
+            ...updated,
+            requirements: { requirementScriptBinary: replacement },
+            assignments: { installGroups: [{ groupId, groupType: "static", mode: "include" }], uninstallGroups: [] },
+        })).status).toBe(200);
+        expect(await assigned()).toMatchObject({
+            requirements: [{ run_as_system: true }],
+            scripts: [{ phase: "post", storage_id: replacement.storageId, run_as_system: true }],
+        });
     });
 
     test("editing a release keeps the stored installer metadata", async () => {
