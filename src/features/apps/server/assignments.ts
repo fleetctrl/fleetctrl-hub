@@ -1,5 +1,6 @@
+import type { ReleaseInput } from "../contract";
 import { inArray } from "drizzle-orm";
-import { membershipsOfComputer } from "@/features/groups/server";
+import { groupMemberPairs, membershipsOfComputer } from "@/features/groups/server";
 import type { Database } from "@/server/db/client";
 import { computerGroupReleases, dynamicGroupReleases } from "./schema";
 
@@ -57,4 +58,34 @@ export async function getReleaseAssignmentsForGroups(
 export async function hasAssignedReleaseAccess(db: Database, computerId: string, releaseId: string) {
     const assignments = await getReleaseAssignmentsForComputer(db, computerId);
     return assignments.some((assignment) => assignment.releaseId === releaseId && assignment.assignType !== "exclude");
+}
+
+/** Count each machine once. Conflicting includes are shown separately so the
+ * admin can resolve them without relying on membership order. */
+export async function previewAssignments(db: Database, input: ReleaseInput["assignments"]) {
+    const byGroup = new Map<string, "install" | "uninstall" | "excluded">();
+    for (const action of ["install", "uninstall"] as const) {
+        for (const group of input[`${action}Groups`]) {
+            byGroup.set(`${group.groupType}/${group.groupId}`, group.mode === "exclude" ? "excluded" : action);
+        }
+    }
+    const devices = new Map<string, Set<string>>();
+    for (const kind of ["static", "dynamic"] as const) {
+        const ids = [...input.installGroups, ...input.uninstallGroups].filter(g => g.groupType === kind).map(g => g.groupId);
+        for (const row of await groupMemberPairs(db, ids, kind === "dynamic")) {
+            const action = byGroup.get(`${kind}/${row.groupId}`);
+            if (!action) continue;
+            const actions = devices.get(row.computerId) ?? new Set<string>();
+            actions.add(action);
+            devices.set(row.computerId, actions);
+        }
+    }
+    const counts = { install: 0, uninstall: 0, excluded: 0, overlap: 0 };
+    for (const actions of devices.values()) {
+        if (actions.has("excluded")) counts.excluded++;
+        else if (actions.size > 1) counts.overlap++;
+        else if (actions.has("install")) counts.install++;
+        else counts.uninstall++;
+    }
+    return counts;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { AppIcon, appIconUrl } from "../create/upload";
 import Link from "next/link";
 import { ColumnDef } from "@tanstack/react-table";
 
@@ -9,6 +10,7 @@ import RowOptions from "./apps-row-options";
 export type AppRow = {
   id: string;
   displayName: string;
+  iconFileId: string | null;
   groups: {
     id: string;
     name: string;
@@ -32,9 +34,10 @@ export const appsTableColumns: ColumnDef<AppRow>[] = [
     cell: ({ row }) => (
       <Link
         href={`/apps/${row.original.id}`}
-        className="font-medium hover:underline"
+        className="flex items-center gap-2 font-medium hover:underline"
       >
-        {row.original.displayName}
+        <AppIcon className="size-7" src={appIconUrl(row.original.id, row.original.iconFileId)} />
+        <span className="truncate">{row.original.displayName}</span>
       </Link>
     ),
   },

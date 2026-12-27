@@ -56,13 +56,13 @@ export const detectionInputSchema = z.object({
 export const requirementInputSchema = z.object({
     requirementScriptBinary: storedFileSchema.optional(),
     timeout: z.number().optional(),
-    runAsSystem: z.boolean().optional(),
+    runAsSystem: z.literal(true, { error: "Application scripts must run as SYSTEM" }).optional(),
 }).nullish();
 
 export const scriptInputSchema = z.object({
     scriptBinary: storedFileSchema.optional(),
     timeout: z.number().optional(),
-    runAsSystem: z.boolean().optional(),
+    runAsSystem: z.literal(true, { error: "Application scripts must run as SYSTEM" }).optional(),
     engine: z.literal("powershell"),
 }).nullish();
 
@@ -88,6 +88,7 @@ export type ReleaseInput = z.infer<typeof releaseInputSchema>;
 /** Arguments of create (a new app with its first release). */
 export const createAppSchema = z.object({
     appInfo: z.object({
+        iconFileId: z.string().min(1).optional(),
         name: z.string(),
         description: z.string().optional(),
         publisher: z.string(),
@@ -111,6 +112,7 @@ export const createAppSchema = z.object({
 });
 
 export const updateAppSchema = z.object({
+    iconFileId: z.string().min(1).nullish(),
     display_name: z.string().optional(),
     description: z.string().optional(),
     publisher: z.string().optional(),

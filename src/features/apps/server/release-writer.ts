@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { assertExists } from "@/features/files/server";
 import type { Database } from "@/server/db/client";
 import { DomainError } from "@/server/http/errors";
@@ -49,6 +49,27 @@ function detectionConfig(detection: ChildInput["detections"][number]) {
     };
 }
 
+// Reject reuse of a legacy upload even if a stale editor changes its flag or copies
+// it to a new phase. During edits the previous rows have already been taken out.
+async function checkScriptFiles(tx: Database, input: ChildInput, existing: ExistingChildren) {
+    const ids = [
+        input.requirements?.requirementScriptBinary?.storageId,
+        input.preScript?.scriptBinary?.storageId,
+        input.postScript?.scriptBinary?.storageId,
+    ].filter((id): id is string => id !== undefined);
+    if (!ids.length) return;
+
+    const reused = [...existing.requirements, ...existing.scripts]
+        .some((row) => !row.runAsSystem && row.fileId !== null && ids.includes(row.fileId));
+    const message = "Replace or remove legacy user scripts before saving. New scripts run as SYSTEM.";
+    if (reused) throw new DomainError(message);
+    for (const table of [releaseRequirements, releaseScripts]) {
+        const [legacy] = await tx.select({ id: table.id }).from(table)
+            .where(and(inArray(table.fileId, ids), eq(table.runAsSystem, false))).limit(1);
+        if (legacy) throw new DomainError(message);
+    }
+}
+
 /** Writes the per-type row, requirement, detections, scripts and group assignments of a release. */
 export async function writeReleaseChildren(
     tx: Database,
@@ -57,6 +78,7 @@ export async function writeReleaseChildren(
     input: ChildInput,
     existing: ExistingChildren = { requirements: [], scripts: [] },
 ) {
+    await checkScriptFiles(tx, input, existing);
     if (type === "win32") {
         const old = existing.win32;
         if (!input.installBinary && !old) throw new DomainError("Install binary required for win32");
@@ -97,7 +119,7 @@ export async function writeReleaseChildren(
             releaseId,
             scriptName: file.name,
             timeoutSeconds: requirement.timeout || DEFAULT_TIMEOUT_SECONDS,
-            runAsSystem: requirement.runAsSystem || false,
+            runAsSystem: true,
             fileId: file.fileId,
             hash: file.hash,
             byteSize: file.size,
@@ -122,7 +144,7 @@ export async function writeReleaseChildren(
             phase,
             engine: script.engine || "powershell",
             timeoutSeconds: script.timeout || DEFAULT_TIMEOUT_SECONDS,
-            runAsSystem: script.runAsSystem || false,
+            runAsSystem: true,
             scriptName: file.name,
             fileId: file.fileId,
             hash: file.hash,

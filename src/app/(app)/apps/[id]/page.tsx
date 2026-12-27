@@ -14,10 +14,12 @@ import { Button } from "@/components/ui/button";
 
 import { Pen, Plus } from "lucide-react";
 import {
-  AppReleaseSheet,
+  AppReleaseDialog,
+  AppIcon,
+  appIconUrl,
   AppReleasesTable,
   DeviceInstallStatusTable,
-  EditAppSheet,
+  EditAppDialog,
   ReinstallAppButton,
   useApp,
   useDeviceInstallStatus,
@@ -48,12 +50,12 @@ export default function AppDetailPage() {
     }),
   });
 
-  const [showEditSheet, setShowEditSheet] = useState(false);
-  const [showCreateReleaseSheet, setShowCreateReleaseSheet] = useState(false);
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [showCreateReleaseDialog, setShowCreateReleaseDialog] = useState(false);
 
   useEffect(() => {
-    if (showCreateReleaseSheet && releasesQuery.status === "CanLoadMore") releasesQuery.loadMore(20);
-  }, [releasesQuery, showCreateReleaseSheet]);
+    if (showCreateReleaseDialog && releasesQuery.status === "CanLoadMore") releasesQuery.loadMore(20);
+  }, [releasesQuery, showCreateReleaseDialog]);
 
   // Determine if we can add a new release
   // For autoupdate apps, only 1 release is allowed
@@ -126,7 +128,8 @@ export default function AppDetailPage() {
       <div className="flex flex-col md:flex-row gap-6 w-full h-full items-start">
         {/* Sidebar */}
         <div className="w-full md:w-64 shrink-0 space-y-1">
-          <div className="font-semibold text-lg px-4 py-2 mb-2 wrap-break-word">
+          <div className="flex items-center gap-2 font-semibold text-lg px-4 py-2 mb-2 wrap-anywhere">
+            <AppIcon src={appIconUrl(app.id, app.iconFileId)} />
             {app.display_name}
           </div>
           <nav className="flex flex-col space-y-1">
@@ -170,7 +173,7 @@ export default function AppDetailPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setShowEditSheet(true)}
+                      onClick={() => setShowEditDialog(true)}
                     >
                       <Pen className="w-4 h-4 mr-2" />
                       Edit
@@ -225,15 +228,10 @@ export default function AppDetailPage() {
                 </div>
               </section>
 
-              <EditAppSheet
-                app={{
-                  id: app.id,
-                  display_name: app.display_name,
-                  description: app.description,
-                  publisher: app.publisher,
-                }}
-                open={showEditSheet}
-                onOpenChange={setShowEditSheet}
+              <EditAppDialog
+                appId={app.id}
+                open={showEditDialog}
+                onOpenChange={setShowEditDialog}
               />
 
               {/* Releases Section */}
@@ -244,7 +242,7 @@ export default function AppDetailPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setShowCreateReleaseSheet(true)}
+                      onClick={() => setShowCreateReleaseDialog(true)}
                     >
                       <Plus className="w-4 h-4 mr-2" />
                       Add Release
@@ -264,13 +262,13 @@ export default function AppDetailPage() {
                 </div>
               </section>
 
-              <AppReleaseSheet
+              <AppReleaseDialog
                 appId={appId}
                 isAutoUpdate={app.auto_update}
                 copyableReleases={releases ?? []}
                 isLoadingCopyableReleases={releasesQuery.status !== "Exhausted"}
-                open={showCreateReleaseSheet}
-                onOpenChange={setShowCreateReleaseSheet}
+                open={showCreateReleaseDialog}
+                onOpenChange={setShowCreateReleaseDialog}
               />
             </>
           )}

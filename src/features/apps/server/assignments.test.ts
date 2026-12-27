@@ -1,3 +1,4 @@
+import { previewAssignments } from "./assignments";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { computers } from "@/features/computers/server";
@@ -83,4 +84,18 @@ test("the computer inspector resolves the client's target and keeps a previous v
     expect(await getComputerAssignments(db, other.id)).toEqual({ apps: [], staticGroups: [], dynamicGroups: [] });
     await db.update(releases).set({ disabledAt: new Date() });
     expect((await getComputerAssignments(db, pc.id)).apps).toEqual([]);
+});
+
+test("preview deduplicates members and exclusions override conflicting actions", async () => {
+    const { db } = t;
+    await db.insert(computers).values({ name: "pc", os: "Windows" });
+    const [first, second, third] = await db.insert(dynamicComputerGroups).values(["a","b","c"].map(displayName =>
+        ({ displayName, ruleExpression: { property: "os", operator: "contains", value: "Windows" } as const })
+    )).returning();
+    await db.transaction(tx => refreshAllDynamicGroups(tx));
+    const include = (groupId: string) => ({ groupType: "dynamic", groupId, mode: "include" } as const);
+    const groups = [include(first.id), include(second.id)];
+    expect(await previewAssignments(db, { installGroups: groups, uninstallGroups: [] })).toEqual({ install: 1, uninstall: 0, overlap: 0, excluded: 0 });
+    expect(await previewAssignments(db, { installGroups: groups, uninstallGroups: [include(third.id)] })).toEqual({ install: 0, uninstall: 0, overlap: 1, excluded: 0 });
+    expect(await previewAssignments(db, { installGroups: [include(first.id), { ...include(second.id), mode: "exclude" }], uninstallGroups: [include(third.id)] })).toEqual({ install: 0, uninstall: 0, overlap: 0, excluded: 1 });
 });

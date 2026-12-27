@@ -60,12 +60,22 @@ export function useInstallStatusPaginated(appId: string, options: { initialNumIt
     );
 }
 
+export type ReleaseRow = ReturnType<typeof useReleasesPaginated>["results"][number];
+
+export function useAssignmentPreview(json: ReleaseArgs["assignments"]) {
+    return useQuery({
+        queryKey: [...appKeys.all, "preview", json],
+        enabled: json.installGroups.length + json.uninstallGroups.length > 0,
+        queryFn: ({ signal }) => call(client.preview.$post({ json }, { init: { signal } })),
+    });
+}
+
 export function useCreateApp() {
     return useApiMutation((args: CreateAppArgs) => call(client.index.$post({ json: args })));
 }
 
 export function useUpdateApp() {
-    return useApiMutation(({ id, data }: { id: string; data: { display_name?: string; description?: string; publisher?: string } }) =>
+    return useApiMutation(({ id, data }: { id: string; data: { iconFileId?: string | null; display_name?: string; description?: string; publisher?: string } }) =>
         call(client[":id"].$patch({ param: { id }, json: data })));
 }
 

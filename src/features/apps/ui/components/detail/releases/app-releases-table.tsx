@@ -1,9 +1,10 @@
 "use client";
+import type { ReleaseRow } from "../../../api";
 
 import { Badge } from "@/components/ui/badge";
 import { useMemo, useState } from "react";
 import { type ColumnDef, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { AppReleaseSheet } from "./app-release-sheet";
+import { AppReleaseDialog } from "./app-release-dialog";
 import { MoreHorizontal, Pen, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
@@ -29,54 +30,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { VirtualTable } from "@/components/virtual-table";
 
-export interface Release {
-  id: string;
-  version: string;
-  created_at: string | number;
-  installer_type: string;
-  disabled_at?: string | number | null;
-  uninstall_previous?: boolean;
-  computer_group_releases?: {
-    assign_type: string;
-    action: string;
-    computer_groups: {
-      _id: string;
-      display_name: string;
-    } | null;
-  }[];
-  dynamic_group_releases?: {
-    assign_type: string;
-    action: string;
-    dynamic_computer_groups: {
-      _id: string;
-      display_name: string;
-    } | null;
-  }[];
-  staticAssignments?: unknown[];
-  dynamicAssignments?: unknown[];
-  detection_rules?: {
-    type: string;
-    config: unknown;
-  }[];
-  detections?: unknown[];
-  release_requirements?: {
-    timeout_seconds: number;
-    run_as_system: boolean;
-    storage_id: string;
-    byte_size?: number;
-    hash: string;
-  }[];
-  win32_releases?: {
-    install_script: string;
-    uninstall_script: string;
-    install_binary_storage_id: string;
-    install_binary_size?: number;
-    hash: string;
-  }[];
-  winget_releases?: {
-    winget_id: string;
-  }[];
-}
+export type Release = ReleaseRow;
 
 interface ReleasesTableProps {
   releases: Release[];
@@ -158,13 +112,13 @@ export function AppReleasesTable({
   const router = useRouter();
   const deleteRelease = useDeleteRelease();
   const [selectedRelease, setSelectedRelease] = useState<Release | null>(null);
-  const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [releaseToDelete, setReleaseToDelete] = useState<Release | null>(null);
 
   const handleEditClick = (release: Release) => {
     setSelectedRelease(release);
-    setIsEditSheetOpen(true);
+    setIsEditDialogOpen(true);
   };
 
   const handleDeleteClick = (release: Release) => {
@@ -224,12 +178,12 @@ export function AppReleasesTable({
         pinnedEndColumns={1}
       />
 
-      <AppReleaseSheet
+      <AppReleaseDialog
         appId={appId}
         isAutoUpdate={isAutoUpdate}
         release={selectedRelease}
-        open={isEditSheetOpen}
-        onOpenChange={setIsEditSheetOpen}
+        open={isEditDialogOpen}
+        onOpenChange={setIsEditDialogOpen}
       />
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
