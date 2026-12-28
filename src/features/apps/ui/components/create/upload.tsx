@@ -19,22 +19,28 @@ export function AppIcon({
   src?: string;
   className?: string;
 }) {
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const size = "size-9 shrink-0";
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className={cn(size, "object-contain", className)}
+        onError={() => setFailedSrc(src)}
+      />
+    );
+  }
+
   return (
     <span
       className={cn(
-        "inline-grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground",
+        size,
+        "inline-grid place-items-center rounded-lg bg-accent text-accent-foreground",
         className,
       )}
     >
-      {src ? (
-        <img
-          src={src}
-          alt=""
-          className="size-full rounded-[inherit] object-contain"
-        />
-      ) : (
-        <Package className="size-1/2" />
-      )}
+      <Package className="size-1/2" />
     </span>
   );
 }

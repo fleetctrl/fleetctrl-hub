@@ -1,3 +1,4 @@
+import { streamAppIcon } from "./icon";
 import { Hono } from "hono";
 import { streamFile } from "@/features/files/server";
 import type { AppDeps } from "@/server/deps";
@@ -5,6 +6,7 @@ import { readDeviceJson } from "@/server/http/device-json";
 import type { DeviceEnv } from "@/server/security/require-device";
 import { INSTALL_STATUSES, installStateBodySchema, type InstallStatus } from "../contract";
 import {
+    authorizedIconFile,
     authorizedInstallerFile,
     authorizedRequirementFile,
     authorizedScriptFile,
@@ -21,8 +23,15 @@ export function appsDeviceRoutes(deps: AppDeps) {
 
     return new Hono<DeviceEnv>()
         .get("/apps/assigned", async (c) => {
-            const apps = await getAssignedApps(deps.db, c.var.computerId);
+            const includeIcons = c.req.header("X-FleetCtrl-App-Icons") === "1";
+            const apps = await getAssignedApps(deps.db, c.var.computerId, includeIcons);
             return c.json({ apps });
+        })
+        .get("/apps/icon/:releaseId/:fileId", async (c) => {
+            const { releaseId, fileId } = c.req.param();
+            const icon = await authorizedIconFile(deps.db, c.var.computerId, releaseId, fileId);
+            const response = icon ? await streamAppIcon(deps, icon) : null;
+            return response ?? c.json({ error: "Icon not found or access denied" }, 404);
         })
         .get("/apps/download/:releaseId", async (c) => {
             const response = await download(await authorizedInstallerFile(deps.db, c.var.computerId, c.req.param("releaseId")));

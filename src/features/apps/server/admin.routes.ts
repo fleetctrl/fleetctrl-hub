@@ -1,7 +1,7 @@
 import { validate } from "@/server/http/validate";
 import { Hono } from "hono";
 import type { AppDeps } from "@/server/deps";
-import { streamFile } from "@/features/files/server";
+import { streamAppIcon } from "./icon";
 import { previewAssignments } from "./assignments";
 import { assignmentsSchema, createAppSchema, paginationQuerySchema, releaseInputSchema, updateAppSchema } from "../contract";
 import {
@@ -31,12 +31,7 @@ export function appsAdminRoutes(deps: AppDeps) {
         .get("/:id/icon/:fileId", async (c) => {
             const { id, fileId } = c.req.param();
             if (!(await hasAppIcon(db, id, fileId))) return c.notFound();
-            const file = await streamFile(deps, fileId);
-            if (!file) return c.notFound();
-            file.headers.set("Content-Type", "image/png");
-            file.headers.set("X-Content-Type-Options", "nosniff");
-            file.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
-            return file;
+            return (await streamAppIcon(deps, fileId)) ?? c.notFound();
         })
         .get("/table", validate("query", paginationQuerySchema), async (c) =>
             c.json(await listAppsTablePaginated(db, c.req.valid("query"))))
