@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { getComputer } from "@/features/computers/server";
 import type { Database } from "@/server/db/client";
 import { normalizeInstallError, type InstallStatus } from "../contract";
@@ -19,7 +19,7 @@ const byCreation = <Row extends { createdAt: Date; id: string }>(a: Row, b: Row)
     a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 
 /** Apps assigned to a computer through its groups (`GET /apps/assigned`). */
-export async function getAssignedApps(db: Database, computerId: string) {
+export async function getAssignedApps(db: Database, computerId: string, includeIcons = false) {
     const releaseAssignments = await getReleaseAssignmentsForComputer(db, computerId);
     const included = releaseAssignments.filter((assignment) => assignment.assignType !== "exclude");
     if (included.length === 0) {
@@ -59,6 +59,7 @@ export async function getAssignedApps(db: Database, computerId: string) {
         .map((app) => ({
             id: app.id,
             display_name: app.displayName,
+            ...(includeIcons && app.iconFileId ? { icon_file_id: app.iconFileId } : {}),
             publisher: app.publisher,
             auto_update: app.autoUpdate,
             reinstall_requested_at: reinstallRequests.get(app.id),
@@ -113,6 +114,15 @@ export async function getAssignedApps(db: Database, computerId: string) {
 async function isActiveRelease(db: Database, releaseId: string) {
     const [release] = await db.select({ disabledAt: releases.disabledAt }).from(releases).where(eq(releases.id, releaseId));
     return release !== undefined && !release.disabledAt;
+}
+
+/** Never return a replacement icon under the cache key for an older upload. */
+export async function authorizedIconFile(db: Database, computerId: string, releaseId: string, fileId: string) {
+    if (!(await hasAssignedReleaseAccess(db, computerId, releaseId))) return null;
+    const [row] = await db.select({ id: apps.iconFileId }).from(releases)
+        .innerJoin(apps, eq(apps.id, releases.appId))
+        .where(and(eq(releases.id, releaseId), isNull(releases.disabledAt), eq(apps.iconFileId, fileId)));
+    return row?.id ?? null;
 }
 
 /** File ID of a release's installer, when the computer may download it. */

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { releaseScripts, tasks as taskTable } from "@/server/db/schema";
+import { releases, releaseScripts, tasks as taskTable } from "@/server/db/schema";
 import { TestDevice } from "@/server/testing/device";
 import { adminRequest, createTestServer, setupAdmin, TEST_API_URL, TEST_SITE_URL, type TestServer } from "@/server/testing/server";
 
@@ -197,7 +197,7 @@ describe("win32 app delivery", () => {
         }]);
     });
 
-    test("icons are private to the dashboard and can be replaced or removed", async () => {
+    test("the dashboard icon endpoint requires a session and respects removal", async () => {
         const path = `/apps/${appId}`;
         const png = await upload("app.png", "thumbnail", "image/png");
         expect((await admin("PATCH", path, { iconFileId: installerFileId })).status).toBe(400);
@@ -211,6 +211,42 @@ describe("win32 app delivery", () => {
         expect(await icon.text()).toBe("thumbnail");
         expect((await admin("PATCH", path, { iconFileId: null })).status).toBe(200);
         expect((await read()).status).toBe(404);
+    });
+
+    test("only assigned devices can opt into and download the current icon", async () => {
+        const path = `/apps/${appId}`;
+        const png = await upload("app.png", "thumbnail", "image/png");
+        const assigned = async (headers = {}) => (await (await device.call("GET", "/apps/assigned", { headers })).json()).apps[0];
+        const optIn = { "X-FleetCtrl-App-Icons": "1" };
+        const before = await assigned();
+        const download = `/apps/icon/${releaseId}/${png.storageId}`;
+        expect((await admin("PATCH", path, { iconFileId: png.storageId })).status).toBe(200);
+        try {
+            expect(await assigned()).toEqual(before);
+            expect(await assigned(optIn)).toEqual({ ...before, icon_file_id: png.storageId });
+            const icon = await device.call("GET", download);
+            expect(icon.headers.get("content-type")).toBe("image/png");
+            expect(await icon.text()).toBe("thumbnail");
+            expect((await device.call("GET", `/apps/icon/${releaseId}/${installerFileId}`)).status).toBe(404);
+            expect((await server.app.request(download)).status).toBe(401);
+
+            const token = (await admin("POST", "/enrollment-tokens", { remainingUses: 1 })).body.token;
+            const outsider = await TestDevice.create({ request: async (url, init) => server.app.request(url, init) }, TEST_API_URL);
+            expect((await outsider.enroll(token, "icon-outsider")).status).toBe(201);
+            expect((await outsider.call("GET", download)).status).toBe(404);
+
+            await server.db.update(releases).set({ disabledAt: new Date() }).where(eq(releases.id, releaseId));
+            expect((await device.call("GET", download)).status).toBe(404);
+            await server.db.update(releases).set({ disabledAt: null }).where(eq(releases.id, releaseId));
+            const replacement = await upload("next.png", "new", "image/png");
+            expect((await admin("PATCH", path, { iconFileId: replacement.storageId })).status).toBe(200);
+            expect((await device.call("GET", download)).status).toBe(404);
+            expect((await assigned(optIn)).icon_file_id).toBe(replacement.storageId);
+        } finally {
+            await server.db.update(releases).set({ disabledAt: null }).where(eq(releases.id, releaseId));
+            await admin("PATCH", path, { iconFileId: null });
+        }
+        expect(await assigned(optIn)).toEqual(before);
     });
 
     test("Fleet lists the assigned app before the first status report", async () => {
